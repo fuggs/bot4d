@@ -4,7 +4,8 @@ export default async function handler(req, res) {
   const t = cb?.data || msg?.text || "";
   const gen = (n = 4) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, "0");
   const hash = (s) => { let h = 7; for (const c of s) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; return String(h).padStart(4, "0"); };
-  let text = "", markup;
+  let text = "";
+  let markup = { inline_keyboard: [[{ text: "🏠 Menu", callback_data: "/start" }]] };
   if (t.startsWith("/start")) {
     text = "🍀 TukangKira\nTekan butang bawah, atau taip command.";
     markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }]] };
