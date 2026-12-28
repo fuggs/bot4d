@@ -2,18 +2,30 @@ export default async function handler(req, res) {
   const msg = req.body?.message;
   const t = msg?.text || "";
   const gen = () => String(Math.floor(Math.random() * 10000)).padStart(4, "0");
+  const hash = (s) => { let h = 7; for (const c of s) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; return String(h).padStart(4, "0"); };
   let text = "";
   if (t.startsWith("/start")) {
-    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/mimpi ular - tafsir mimpi jadi nombor";
+    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/mimpi ular - tafsir mimpi jadi nombor\n/nama suffah - nombor dari nama\n/lahir 01012000 - nombor tarikh lahir\n/ong - nombor paling ong hari ni";
   } else if (t.startsWith("/4d")) {
     text = "🍀 TOTO\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 MAGNUM\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 KUDA\n🎲 " + gen() + "\n🎲 " + gen();
+  } else if (t.startsWith("/ong")) {
+    const hari = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
+    const n = hash("ong" + hari);
+    text = "🔥 Nombor ong hari ni\n📅 " + hari + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join("");
+  } else if (t.startsWith("/nama")) {
+    const nama = t.replace("/nama", "").trim().toLowerCase();
+    if (!nama) text = "Taip contoh: /nama suffah";
+    else { const n = hash(nama); text = "✨ Nama " + nama + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join(""); }
+  } else if (t.startsWith("/lahir")) {
+    const tarikh = t.replace("/lahir", "").replace(/\D/g, "");
+    if (tarikh.length < 8) text = "Taip contoh: /lahir 01012000";
+    else { const n = hash(tarikh); text = "🎂 Tarikh lahir " + tarikh + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join(""); }
   } else if (t.startsWith("/mimpi")) {
     const kata = t.replace("/mimpi", "").trim().toLowerCase();
     if (!kata) text = "Taip contoh: /mimpi ular";
     else {
       const buku = {ular:"4827",ularbesar:"6193",kucing:"2741",anjing:"8305",air:"1946",banjir:"5028",api:"7319",kebakaran:"2864",duit:"9173",emas:"6402",mati:"3581",mayat:"8047",gigi:"1269",gigipatah:"4730",terbang:"8592",jatuh:"3017",hujan:"6485",ikan:"9274",burung:"1836",kereta:"5609",motor:"7142",rumah:"2958",bayi:"8371",mengandung:"4620",hantu:"1094",darah:"5738",menangis:"2461",ketawa:"6903",kahwin:"3147",berak:"7826",kencing:"0594",makan:"4218",minum:"9650",gunung:"2375",laut:"6081",sungai:"3492",pokok:"8716",bunga:"5024",buah:"1368",nasi:"7940",ayam:"2583",lembu:"6317",kambing:"4809",kuda:"9256",gajah:"1743",harimau:"8062",singa:"3597",monyet:"6128",tikus:"0475",labah:"2839",kupu:"7194",bulan:"3650",matahari:"9281",bintang:"1547",awan:"6039",petir:"4712",angin:"8365",tanah:"2904",kubur:"5178",masjid:"0643",sekolah:"7429",kerja:"3816",bos:"9052",kawan:"2674",mak:"4180",ayah:"9531",anak:"6207",isteri:"1849",suami:"7362",ex:"4095"};
-      let n = buku[kata.replace(/\s/g, "")];
-      if (!n) { let h = 7; for (const c of kata) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; n = String(h).padStart(4, "0"); }
+      let n = buku[kata.replace(/\s/g, "")] || hash(kata);
       text = "🌙 Mimpi " + kata + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join("") + "\n\nSemoga ong bro 🍀";
     }
   }
