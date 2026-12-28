@@ -8,7 +8,19 @@ export default async function handler(req, res) {
   let markup = { inline_keyboard: [[{ text: "🏠 Menu", callback_data: "/start" }]] };
   if (t.startsWith("/start")) {
     text = "🍀 TukangKira\nTekan butang bawah, atau taip command.";
-    markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }]] };
+    markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🎰 Jackpot", callback_data: "/jackpot" }, { text: "🔍 Semak", callback_data: "/semak" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }]] };
+  } else if (t.startsWith("/jackpot")) {
+    const s = new Set(); while (s.size < 6) s.add(Math.floor(Math.random() * 58) + 1);
+    text = "🎰 Toto Jackpot\n🎲 " + [...s].sort((a, b) => a - b).join(" - ");
+  } else if (t.startsWith("/semak")) {
+    const n = t.replace("/semak", "").replace(/\D/g, "");
+    if (n.length !== 4) text = "Taip contoh: /semak 4827";
+    else {
+      const out = new Set();
+      const perm = (a, l = "") => { if (!a.length) return out.add(l); for (let i = 0; i < a.length; i++) perm(a.slice(0, i) + a.slice(i + 1), l + a[i]); };
+      perm(n);
+      text = "🔍 Semak " + n + "\n" + [...out].join("  ") + "\n\nTotal " + out.size + " susunan";
+    }
   } else if (t.startsWith("/6d")) {
     text = "🍀 6D\n🎲 " + gen(6) + "\n🎲 " + gen(6) + "\n🎲 " + gen(6);
   } else if (t.startsWith("/4d")) {
