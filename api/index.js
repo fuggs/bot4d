@@ -1,11 +1,13 @@
 export default async function handler(req, res) {
   const msg = req.body?.message;
   const t = msg?.text || "";
-  const gen = () => String(Math.floor(Math.random() * 10000)).padStart(4, "0");
+  const gen = (n = 4) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, "0");
   const hash = (s) => { let h = 7; for (const c of s) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; return String(h).padStart(4, "0"); };
   let text = "";
   if (t.startsWith("/start")) {
-    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/mimpi ular - tafsir mimpi jadi nombor\n/nama suffah - nombor dari nama\n/lahir 01012000 - nombor tarikh lahir\n/ong - nombor paling ong hari ni";
+    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/6d - nombor 6D\n/mimpi ular - tafsir mimpi jadi nombor\n/nama suffah - nombor dari nama\n/lahir 01012000 - nombor tarikh lahir\n/ong - nombor paling ong hari ni";
+  } else if (t.startsWith("/6d")) {
+    text = "🍀 6D\n🎲 " + gen(6) + "\n🎲 " + gen(6) + "\n🎲 " + gen(6);
   } else if (t.startsWith("/4d")) {
     text = "🍀 TOTO\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 MAGNUM\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 KUDA\n🎲 " + gen() + "\n🎲 " + gen();
   } else if (t.startsWith("/ong")) {
