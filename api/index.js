@@ -3,16 +3,18 @@ export default async function handler(req, res) {
   const t = msg?.text || "";
   const gen = () => String(Math.floor(Math.random() * 10000)).padStart(4, "0");
   let text = "";
-  if (t.startsWith("/4d")) {
+  if (t.startsWith("/start")) {
+    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/mimpi ular - tafsir mimpi jadi nombor";
+  } else if (t.startsWith("/4d")) {
     text = "🍀 TOTO\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 MAGNUM\n🎲 " + gen() + "\n🎲 " + gen() + "\n\n🍀 KUDA\n🎲 " + gen() + "\n🎲 " + gen();
   } else if (t.startsWith("/mimpi")) {
     const kata = t.replace("/mimpi", "").trim().toLowerCase();
     if (!kata) text = "Taip contoh: /mimpi ular";
     else {
-      const buku = {ular:"1234",kucing:"5678",anjing:"9012",air:"3456",api:"7890",duit:"2468",mati:"1357",gigi:"8642",terbang:"9753",hujan:"1122",ikan:"3344",burung:"5566",kereta:"7788",rumah:"9900",bayi:"1212",hantu:"1313",darah:"1414",emas:"1515"};
-      let n = buku[kata];
-      if (!n) { let h = 0; for (const c of kata) h = (h * 31 + c.charCodeAt(0)) % 10000; n = String(h).padStart(4, "0"); }
-      text = "🌙 Mimpi " + kata + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join("");
+      const buku = {ular:"4827",ularbesar:"6193",kucing:"2741",anjing:"8305",air:"1946",banjir:"5028",api:"7319",kebakaran:"2864",duit:"9173",emas:"6402",mati:"3581",mayat:"8047",gigi:"1269",gigipatah:"4730",terbang:"8592",jatuh:"3017",hujan:"6485",ikan:"9274",burung:"1836",kereta:"5609",motor:"7142",rumah:"2958",bayi:"8371",mengandung:"4620",hantu:"1094",darah:"5738",menangis:"2461",ketawa:"6903",kahwin:"3147",berak:"7826",kencing:"0594",makan:"4218",minum:"9650",gunung:"2375",laut:"6081",sungai:"3492",pokok:"8716",bunga:"5024",buah:"1368",nasi:"7940",ayam:"2583",lembu:"6317",kambing:"4809",kuda:"9256",gajah:"1743",harimau:"8062",singa:"3597",monyet:"6128",tikus:"0475",labah:"2839",kupu:"7194",bulan:"3650",matahari:"9281",bintang:"1547",awan:"6039",petir:"4712",angin:"8365",tanah:"2904",kubur:"5178",masjid:"0643",sekolah:"7429",kerja:"3816",bos:"9052",kawan:"2674",mak:"4180",ayah:"9531",anak:"6207",isteri:"1849",suami:"7362",ex:"4095"};
+      let n = buku[kata.replace(/\s/g, "")];
+      if (!n) { let h = 7; for (const c of kata) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; n = String(h).padStart(4, "0"); }
+      text = "🌙 Mimpi " + kata + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join("") + "\n\nSemoga ong bro 🍀";
     }
   }
   if (text) await fetch(`https://api.telegram.org/bot${process.env.TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: msg.chat.id, text }) });
