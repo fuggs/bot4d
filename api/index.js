@@ -1,11 +1,13 @@
 export default async function handler(req, res) {
-  const msg = req.body?.message;
-  const t = msg?.text || "";
+  const cb = req.body?.callback_query;
+  const msg = cb?.message || req.body?.message;
+  const t = cb?.data || msg?.text || "";
   const gen = (n = 4) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, "0");
   const hash = (s) => { let h = 7; for (const c of s) h = (h * 37 + c.charCodeAt(0) * 13) % 10000; return String(h).padStart(4, "0"); };
-  let text = "";
+  let text = "", markup;
   if (t.startsWith("/start")) {
-    text = "🍀 TukangKira\n\n/4d - nombor TOTO MAGNUM KUDA\n/6d - nombor 6D\n/mimpi ular - tafsir mimpi jadi nombor\n/nama suffah - nombor dari nama\n/lahir 01012000 - nombor tarikh lahir\n/ong - nombor paling ong hari ni";
+    text = "🍀 TukangKira\nTekan butang bawah, atau taip command.";
+    markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }]] };
   } else if (t.startsWith("/6d")) {
     text = "🍀 6D\n🎲 " + gen(6) + "\n🎲 " + gen(6) + "\n🎲 " + gen(6);
   } else if (t.startsWith("/4d")) {
@@ -31,6 +33,7 @@ export default async function handler(req, res) {
       text = "🌙 Mimpi " + kata + "\n🎲 " + n + "\n🎲 " + n.split("").reverse().join("") + "\n\nSemoga ong bro 🍀";
     }
   }
-  if (text) await fetch(`https://api.telegram.org/bot${process.env.TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: msg.chat.id, text }) });
+  if (cb) await fetch(`https://api.telegram.org/bot${process.env.TOKEN}/answerCallbackQuery`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ callback_query_id: cb.id }) });
+  if (text) await fetch(`https://api.telegram.org/bot${process.env.TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: msg.chat.id, text, reply_markup: markup }) });
   res.status(200).json({ ok: true });
 }
