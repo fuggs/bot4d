@@ -8,7 +8,21 @@ export default async function handler(req, res) {
   let markup = { inline_keyboard: [[{ text: "🏠 Menu", callback_data: "/start" }]] };
   if (t.startsWith("/start")) {
     text = "🍀 TukangKira\nTekan butang bawah, atau taip command.";
-    markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🎰 Jackpot", callback_data: "/jackpot" }, { text: "🔍 Semak", callback_data: "/semak" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }]] };
+    markup = { inline_keyboard: [[{ text: "🎲 4D", callback_data: "/4d" }, { text: "🎲 6D", callback_data: "/6d" }, { text: "🔥 Ong", callback_data: "/ong" }], [{ text: "🎰 Jackpot", callback_data: "/jackpot" }, { text: "🔍 Semak", callback_data: "/semak" }], [{ text: "🌙 Mimpi", callback_data: "/mimpi" }, { text: "✨ Nama", callback_data: "/nama" }, { text: "🎂 Lahir", callback_data: "/lahir" }], [{ text: "🪙 Coin", callback_data: "/coin" }, { text: "🤔 Pilih", callback_data: "/pilih" }, { text: "♌ Zodiak", callback_data: "/zodiak" }]] };
+  } else if (t.startsWith("/coin")) {
+    text = Math.random() < 0.5 ? "🪙 KEPALA" : "🪙 EKOR";
+  } else if (t.startsWith("/pilih")) {
+    const opt = t.replace("/pilih", "").trim().split(/\s+/).filter(Boolean);
+    text = opt.length < 2 ? "Taip contoh: /pilih makan tidur kerja" : "🤔 Aku pilih: " + opt[Math.floor(Math.random() * opt.length)];
+  } else if (t.startsWith("/zodiak")) {
+    const z = t.replace("/zodiak", "").trim().toLowerCase();
+    if (!z) text = "Taip contoh: /zodiak leo\n\naries taurus gemini cancer leo virgo libra scorpio sagittarius capricorn aquarius pisces";
+    else {
+      const hari = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
+      const ramal = ["Rezeki masuk dari arah tak sangka hari ni.", "Jangan buat keputusan besar pagi ni, petang baru clear.", "Orang lama akan muncul balik bawa peluang.", "Hari ni ong kat nombor, tapi jangan tamak.", "Kerja penat tapi hasil dia berbaloi.", "Ada berita baik pasal duit.", "Elak gaduh, diam tu menang hari ni.", "Peluang datang sekali je, sambar terus."];
+      const idx = Number(hash(z + hari)) % ramal.length;
+      text = "♌ " + z.toUpperCase() + " hari ni\n" + ramal[idx] + "\n🎲 Nombor ong: " + hash("z" + z + hari);
+    }
   } else if (t.startsWith("/jackpot")) {
     const s = new Set(); while (s.size < 6) s.add(Math.floor(Math.random() * 58) + 1);
     text = "🎰 Toto Jackpot\n🎲 " + [...s].sort((a, b) => a - b).join(" - ");
