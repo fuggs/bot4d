@@ -24,24 +24,40 @@ async function send(chatId, text) {
   return tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true });
 }
 async function jget(url, ms = 8000) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { "user-agent": "Mozilla/5.0" } });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
 
-async function getGoldPrice() {
-  try {
-    const d = await jget("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT");
-    return parseFloat(d.price);
-  } catch {
-    const k = await getCandles("1m", 2);
-    return k[k.length - 1].c;
+async function yahoo(interval, range) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=${interval}&range=${range}`;
+  const d = await jget(url);
+  const r = d.chart.result[0];
+  const q = r.indicators.quote[0];
+  const out = [];
+  for (let i = 0; i < r.timestamp.length; i++) {
+    if (q.open[i] == null || q.close[i] == null) continue;
+    out.push({ t: r.timestamp[i] * 1000, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] });
   }
+  return { candles: out, price: r.meta.regularMarketPrice };
 }
 
-async function getCandles(interval, limit = 120) {
-  const d = await jget(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=${limit}`);
-  return d.map((x) => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4] }));
+async function getGoldPrice() {
+  const { price, candles } = await yahoo("1m", "1d");
+  return price || candles[candles.length - 1].c;
+}
+
+async function getCandles(interval) {
+  if (interval === "15m") return (await yahoo("15m", "5d")).candles.slice(-120);
+  if (interval === "1h") return (await yahoo("60m", "1mo")).candles.slice(-120);
+  const h1 = (await yahoo("60m", "3mo")).candles;
+  const buckets = new Map();
+  for (const x of h1) {
+    const k = Math.floor(x.t / (4 * 3600 * 1000));
+    if (!buckets.has(k)) buckets.set(k, { t: k * 4 * 3600 * 1000, o: x.o, h: x.h, l: x.l, c: x.c });
+    else { const b = buckets.get(k); b.h = Math.max(b.h, x.h); b.l = Math.min(b.l, x.l); b.c = x.c; }
+  }
+  return [...buckets.values()].slice(-120);
 }
 
 function atr(c, n = 14) {
@@ -219,6 +235,11 @@ export const handler = async (event) => {
     await send(msg.chat.id, reply);
     return { statusCode: 200, body: "ok" };
   } catch (e) {
+    try {
+      const u = JSON.parse(event.body || "{}");
+      const id = u.message?.chat?.id;
+      if (id) await send(id, "⚠️ Error: " + e.message);
+    } catch {}
     return { statusCode: 200, body: "err " + e.message };
   }
 };
