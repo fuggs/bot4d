@@ -12,7 +12,6 @@ function isDup(id) {
 }
 
 const fmt = (n) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const KL = (tz) => new Date().toLocaleString("ms-MY", { timeZone: tz, hour12: false });
 
 async function tg(name, body) {
   const r = await fetch(`${TG}/bot${tok()}/${name}`, {
@@ -52,7 +51,7 @@ async function getMyr() {
   }
 }
 
-async function getKlines(interval = "1h", limit = 200) {
+async function getKlines(limit = 200) {
   const j = await jget("https://api.kraken.com/0/public/OHLC?pair=PAXGUSD&interval=60", 10000);
   if (j.error?.length) throw new Error(j.error.join(", "));
   const rows = Object.values(j.result).find(Array.isArray);
@@ -103,7 +102,7 @@ function analyze(ks) {
 
 function fvgLines(fvg) {
   if (!fvg.length) return "Tiada FVG belum mitigated.";
-  return fvg.map((g) => `${g.dir === "Bull" ? "🟢" : "🔴"} ${g.dir} FVG: ${fmt(g.bot)} – ${fmt(g.top)}`).join("\n");
+  return fvg.map((g) => `${g.dir === "Bull" ? "🟢" : "🔴"} ${g.dir} FVG: ${fmt(g.bot)} - ${fmt(g.top)}`).join("\n");
 }
 
 function cmdStart() {
@@ -111,11 +110,13 @@ function cmdStart() {
     "🍀 <b>BOT ICT EMAS</b>",
     "",
     "Senarai command:",
-    "💰 /harga — Harga emas semasa",
-    "📊 /ict — Scan ICT (bias, FVG, liquidity)",
-    "🗺️ /plan — Pelan dagangan emas",
+    "💰 /harga - Harga emas semasa",
+    "📊 /ict - Scan ICT (bias, FVG, liquidity)",
+    "🗺️ /plan - Pelan auto ikut bias",
+    "🟢 /long - Pelan LONG saja",
+    "🔴 /short - Pelan SHORT saja",
     "",
-    "Contoh: taip <code>/ict</code> atau <code>/plan</code>",
+    "Contoh: taip <code>/long</code> atau <code>/short</code>",
   ].join("\n");
 }
 
@@ -133,17 +134,17 @@ async function cmdHarga() {
 }
 
 async function cmdIct() {
-  const ks = await getKlines("1h", 200);
+  const ks = await getKlines(200);
   const a = analyze(ks);
   return [
-    "📊 <b>SCAN ICT — EMAS (XAU)</b>",
+    "📊 <b>SCAN ICT - EMAS (XAU)</b>",
     `Kerangka: 1H • Harga: $${fmt(a.c)}`,
     "",
     `🧭 Bias struktur: <b>${a.bias}</b>`,
     `📍 Zon harga: <b>${a.zone}</b> (posisi ${Math.round(a.pos * 100)}% dari julat 50 candle)`,
     `⚖️ Equilibrium 50%: $${fmt(a.eq)}`,
     "",
-    "🎯 <b>Order Block / FVG belum mitigated:</b>",
+    "🎯 <b>FVG belum mitigated:</b>",
     fvgLines(a.fvg),
     "",
     "💧 <b>Liquidity:</b>",
@@ -174,11 +175,11 @@ function pickTps(cands, entry, long, risk) {
   return out.slice(0, 3);
 }
 
-async function cmdPlan() {
-  const ks = await getKlines("1h", 200);
+async function cmdPlan(force = null) {
+  const ks = await getKlines(200);
   const a = analyze(ks);
-  const bull = a.bias.includes("BULLISH") || (a.zone === "DISCOUNT" && !a.bias.includes("BEARISH"));
-  const long = bull;
+  const bull = a.bias.includes("BULLISH") || (a.zone.includes("DISCOUNT") && !a.bias.includes("BEARISH"));
+  const long = force ? force === "long" : bull;
   const c = a.c;
   const range = a.rHi - a.rLo;
 
@@ -201,11 +202,12 @@ async function cmdPlan() {
   const lepas = long ? c <= zBot : c >= zTop;
   if (lepas) {
     return [
-      `🗺️ <b>PLAN EMAS (XAU)</b> — Harga: $${fmt(c)}`,
+      `🗺️ <b>PLAN EMAS (XAU)</b> - Harga: $${fmt(c)}`,
       "",
       `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
       "",
-      "⚠️ Harga dah lepas zon, tunggu retracement.",
+      `⚠️ Harga dah lepas zon ${long ? "LONG" : "SHORT"}, tunggu retracement.`,
+      `Zon tadi: $${fmt(zBot)} - $${fmt(zTop)} (${src})`,
       "",
       "⚠️ Bukan nasihat kewangan. Guna risiko sendiri.",
     ].join("\n");
@@ -219,12 +221,12 @@ async function cmdPlan() {
   const d = (v) => `${v >= 0 ? "+" : "-"}$${fmt(Math.abs(v))}`;
 
   return [
-    `🗺️ <b>PLAN EMAS (XAU)</b> — Harga: $${fmt(c)}`,
+    `🗺️ <b>PLAN EMAS (XAU)</b> - Harga: $${fmt(c)}`,
     "",
     `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
     "",
     `📝 <b>Pelan ${long ? "LONG 🟢" : "SHORT 🔴"}:</b>`,
-    `1️⃣ Entry zon (${src}): $${fmt(zBot)} – $${fmt(zTop)} (tengah $${fmt(entry)})`,
+    `1️⃣ Entry zon (${src}): $${fmt(zBot)} - $${fmt(zTop)} (tengah $${fmt(entry)})`,
     `2️⃣ Stop loss: $${fmt(sl)} (jarak ${d(sl - entry)})`,
     `3️⃣ TP1: $${fmt(tps[0])} (${d(tps[0] - entry)} • RR 1:${rr(tps[0]).toFixed(1)})`,
     `4️⃣ TP2: $${fmt(tps[1])} (${d(tps[1] - entry)} • RR 1:${rr(tps[1]).toFixed(1)})`,
@@ -259,6 +261,10 @@ export default async (req) => {
       await send(msg.chat.id, await cmdHarga());
     } else if (t.startsWith("/ict")) {
       await send(msg.chat.id, await cmdIct());
+    } else if (t.startsWith("/long")) {
+      await send(msg.chat.id, await cmdPlan("long"));
+    } else if (t.startsWith("/short")) {
+      await send(msg.chat.id, await cmdPlan("short"));
     } else if (t.startsWith("/plan")) {
       await send(msg.chat.id, await cmdPlan());
     } else if (t.startsWith("/")) {
