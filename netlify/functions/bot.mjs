@@ -100,22 +100,39 @@ function fvgs(ks) {
   return out.slice(-6);
 }
 
-function analyze(ks) {
-  const c = ks[ks.length - 1].c;
+function dedupeNear(vals) {
+  const out = [];
+  for (const v of vals) {
+    if (!out.some((x) => Math.abs(x - v) < 2)) out.push(v);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+function analyze(ks, live = null) {
+  const c = live || ks[ks.length - 1].c;
   const closes = ks.map((k) => k.c);
   const e20 = ema(closes.slice(-40), 20);
   const e50 = ema(closes.slice(-100), 50);
   const bias = e20 > e50 * 1.001 ? "BULLISH 📈" : e20 < e50 * 0.999 ? "BEARISH 📉" : "SIDEWAYS ↔️";
   const win = ks.slice(-50);
-  const rHi = Math.max(...win.map((k) => k.h));
-  const rLo = Math.min(...win.map((k) => k.l));
+  const rHi = Math.max(...win.map((k) => k.h), c);
+  const rLo = Math.min(...win.map((k) => k.l), c);
   const eq = (rHi + rLo) / 2;
   const pos = (c - rLo) / (rHi - rLo);
   const zone = pos > 0.7 ? "PREMIUM ⬆️" : pos < 0.3 ? "DISCOUNT ⬇️" : "EQUILIBRIUM ➖";
   const sw = swings(ks);
-  const bsl = [...new Set(sw.hi.filter((v) => v > c))].sort((x, y) => x - y).slice(0, 3);
-  const ssl = [...new Set(sw.lo.filter((v) => v < c))].sort((x, y) => y - x).slice(0, 3);
+  const bsl = dedupeNear(sw.hi.filter((v) => v > c).sort((x, y) => x - y));
+  const ssl = dedupeNear(sw.lo.filter((v) => v < c).sort((x, y) => y - x));
   return { c, bias, fvg: fvgs(ks), sw, bsl, ssl, rHi, rLo, eq, zone, pos, atr: atr(ks) };
+}
+
+async function getAnalysis() {
+  const [ks, g] = await Promise.all([
+    getKlines(200),
+    getGoldPrice().catch(() => null),
+  ]);
+  return analyze(ks, g?.price || null);
 }
 
 function fvgLines(fvg) {
@@ -152,11 +169,10 @@ async function cmdHarga() {
 }
 
 async function cmdIct() {
-  const ks = await getKlines(200);
-  const a = analyze(ks);
+  const a = await getAnalysis();
   return [
     "📊 <b>SCAN ICT - EMAS (XAU)</b>",
-    `Kerangka: 1H • Harga: $${fmt(a.c)} • ATR14: $${fmt(a.atr)}`,
+    `Kerangka: 1H • Harga live: $${fmt(a.c)} • ATR14: $${fmt(a.atr)}`,
     "",
     `🧭 Bias struktur: <b>${a.bias}</b>`,
     `📍 Zon harga: <b>${a.zone}</b> (posisi ${Math.round(a.pos * 100)}% dari julat 50 candle)`,
@@ -194,8 +210,7 @@ function pickTps(cands, entry, long, risk) {
 }
 
 async function cmdPlan(force = null) {
-  const ks = await getKlines(200);
-  const a = analyze(ks);
+  const a = await getAnalysis();
   const bull = a.bias.includes("BULLISH") || (a.zone.includes("DISCOUNT") && !a.bias.includes("BEARISH"));
   const long = force ? force === "long" : bull;
   const c = a.c;
@@ -239,8 +254,8 @@ async function cmdPlan(force = null) {
   let status;
   if (waiting && long) status = `⏳ <b>Belum sampai zon.</b> Tunggu harga turun ke $${fmt(zTop)} (jarak $${fmt(c - zTop)} lagi). Jangan kejar harga.`;
   else if (waiting && !long) status = `⏳ <b>Belum sampai zon.</b> Tunggu harga naik ke $${fmt(zBot)} (jarak $${fmt(zBot - c)} lagi). Jangan kejar harga.`;
-  else if (inZone) status = `✅ <b>Harga dah dalam zon entry.</b> RR dikira dari harga semasa $${fmt(c)}.`;
-  else status = `✅ <b>Harga dah lepas masuk zon dalam.</b> RR dikira dari harga semasa $${fmt(c)}.`;
+  else if (inZone) status = `✅ <b>Harga dah dalam zon entry.</b> RR dikira dari harga live $${fmt(c)}.`;
+  else status = `✅ <b>Harga dah lepas masuk zon dalam.</b> RR dikira dari harga live $${fmt(c)}.`;
 
   const lawanBias = (long && a.bias.includes("BEARISH")) || (!long && a.bias.includes("BULLISH"));
   const buffer = Math.max(2, a.atr * 0.3);
@@ -257,7 +272,7 @@ async function cmdPlan(force = null) {
   const d = (v) => `${v >= 0 ? "+" : "-"}$${fmt(Math.abs(v))}`;
 
   const lines = [
-    `🗺️ <b>PLAN EMAS (XAU)</b> - Harga: $${fmt(c)}`,
+    `🗺️ <b>PLAN EMAS (XAU)</b> - Harga live: $${fmt(c)}`,
     "",
     `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b> • ATR14: $${fmt(a.atr)}`,
     "",
