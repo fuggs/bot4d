@@ -126,7 +126,7 @@ async function cmdHarga() {
     "",
     `💰 $${fmt(g.price)} / oz troy`,
   ];
-  if (myr) lines.push(`🇲🇾 ~RM ${fmt(g.price * myr)} / oz (kad $1 = RM ${fmt(myr)})`);
+  if (myr) lines.push(`🇲🇾 ~RM ${fmt(g.price * myr)} / oz (kadar $1 = RM ${fmt(myr)})`);
   lines.push("", `📡 Sumber: ${g.src}`);
   if (g.at) lines.push(`🕒 Kemaskini: ${g.at}`);
   return lines.join("\n");
@@ -154,28 +154,83 @@ async function cmdIct() {
   ].join("\n");
 }
 
+function pickTps(cands, entry, long, risk) {
+  const eps = 0.5;
+  const ok = cands
+    .filter((v) => (long ? v > entry + eps : v < entry - eps))
+    .sort((a, b) => (long ? a - b : b - a));
+  const out = [];
+  for (const v of ok) {
+    if (!out.length || (long ? v > out[out.length - 1] + eps : v < out[out.length - 1] - eps)) out.push(v);
+    if (out.length === 3) break;
+  }
+  let mult = 1;
+  while (out.length < 3 && mult <= 20) {
+    const v = long ? entry + risk * mult : entry - risk * mult;
+    const last = out[out.length - 1];
+    if (!out.length || (long ? v > last + eps : v < last - eps)) out.push(v);
+    mult++;
+  }
+  return out.slice(0, 3);
+}
+
 async function cmdPlan() {
   const ks = await getKlines("1h", 200);
   const a = analyze(ks);
   const bull = a.bias.includes("BULLISH") || (a.zone === "DISCOUNT" && !a.bias.includes("BEARISH"));
   const long = bull;
+  const c = a.c;
+  const range = a.rHi - a.rLo;
+
   const fvg = long ? a.fvg.filter((g) => g.dir === "Bull").at(-1) : a.fvg.filter((g) => g.dir === "Bear").at(-1);
-  const entry = fvg ? `${fmt(fvg.bot)} – ${fmt(fvg.top)}` : long ? `Buy di DISCOUNT (bawah $${fmt(a.eq)})` : `Sell di PREMIUM (atas $${fmt(a.eq)})`;
-  const sl = long ? fmt(Math.min(a.sw.lo.at(-1) ?? a.rLo, a.rLo) - 2) : fmt(Math.max(a.sw.hi.at(-1) ?? a.rHi, a.rHi) + 2);
-  const tp1 = fmt(long ? a.eq : a.eq);
-  const tp2 = fmt(long ? a.rHi : a.rLo);
+  let zBot, zTop, src;
+  if (fvg) {
+    zBot = fvg.bot;
+    zTop = fvg.top;
+    src = `${long ? "Bull" : "Bear"} FVG 1H`;
+  } else if (long) {
+    zBot = a.rLo + range * 0.25;
+    zTop = a.eq;
+    src = "Zon discount";
+  } else {
+    zBot = a.eq;
+    zTop = a.rLo + range * 0.75;
+    src = "Zon premium";
+  }
+
+  const lepas = long ? c <= zBot : c >= zTop;
+  if (lepas) {
+    return [
+      `🗺️ <b>PLAN EMAS (XAU)</b> — Harga: $${fmt(c)}`,
+      "",
+      `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
+      "",
+      "⚠️ Harga dah lepas zon, tunggu retracement.",
+      "",
+      "⚠️ Bukan nasihat kewangan. Guna risiko sendiri.",
+    ].join("\n");
+  }
+
+  const entry = (zBot + zTop) / 2;
+  const sl = long ? zBot - 2 : zTop + 2;
+  const risk = Math.abs(entry - sl);
+  const tps = pickTps(long ? [a.eq, a.rHi, ...a.sw.hi] : [a.eq, a.rLo, ...a.sw.lo], entry, long, risk);
+  const rr = (tp) => Math.abs(tp - entry) / risk;
+  const d = (v) => `${v >= 0 ? "+" : "-"}$${fmt(Math.abs(v))}`;
+
   return [
-    `🗺️ <b>PLAN EMAS (XAU)</b> — Harga: $${fmt(a.c)}`,
+    `🗺️ <b>PLAN EMAS (XAU)</b> — Harga: $${fmt(c)}`,
     "",
     `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
     "",
     `📝 <b>Pelan ${long ? "LONG 🟢" : "SHORT 🔴"}:</b>`,
-    `1️⃣ Entry: ${entry}`,
-    `2️⃣ Stop loss: $${sl}`,
-    `3️⃣ TP1: $${tp1} (equilibrium 50%)`,
-    `4️⃣ TP2: $${tp2} (liquidity ${long ? "BSL high" : "SSL low"})`,
+    `1️⃣ Entry zon (${src}): $${fmt(zBot)} – $${fmt(zTop)} (tengah $${fmt(entry)})`,
+    `2️⃣ Stop loss: $${fmt(sl)} (jarak ${d(sl - entry)})`,
+    `3️⃣ TP1: $${fmt(tps[0])} (${d(tps[0] - entry)} • RR 1:${rr(tps[0]).toFixed(1)})`,
+    `4️⃣ TP2: $${fmt(tps[1])} (${d(tps[1] - entry)} • RR 1:${rr(tps[1]).toFixed(1)})`,
+    `5️⃣ TP3: $${fmt(tps[2])} (${d(tps[2] - entry)} • RR 1:${rr(tps[2]).toFixed(1)})`,
     "",
-    `⚖️ Nisbah risk:reward ~1:2. Jangan masuk kalau harga dah lari dari zon entry.`,
+    "⚖️ RR dikira dari tengah zon entry. Jarak dalam USD/oz.",
     "",
     "⚠️ Bukan nasihat kewangan. Guna risiko sendiri.",
   ].join("\n");
