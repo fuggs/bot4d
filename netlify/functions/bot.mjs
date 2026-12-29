@@ -66,6 +66,15 @@ function ema(vals, p) {
   return e;
 }
 
+function atr(ks, p = 14) {
+  const trs = [];
+  for (let i = 1; i < ks.length; i++) {
+    trs.push(Math.max(ks[i].h - ks[i].l, Math.abs(ks[i].h - ks[i - 1].c), Math.abs(ks[i].l - ks[i - 1].c)));
+  }
+  const last = trs.slice(-p);
+  return last.reduce((s, v) => s + v, 0) / last.length;
+}
+
 function swings(ks) {
   const hi = [], lo = [];
   for (let i = 2; i < ks.length - 2; i++) {
@@ -76,13 +85,19 @@ function swings(ks) {
 }
 
 function fvgs(ks) {
-  const c = ks[ks.length - 1].c;
   const out = [];
   for (let i = 2; i < ks.length; i++) {
-    if (ks[i].l > ks[i - 2].h && c > ks[i - 2].h) out.push({ dir: "Bull", top: ks[i].l, bot: ks[i - 2].h });
-    else if (ks[i].h < ks[i - 2].l && c < ks[i - 2].l) out.push({ dir: "Bear", top: ks[i - 2].l, bot: ks[i].h });
+    if (ks[i].l > ks[i - 2].h) {
+      const bot = ks[i - 2].h, top = ks[i].l;
+      const mitigated = ks.slice(i + 1).some((k) => k.l <= bot);
+      if (!mitigated) out.push({ dir: "Bull", top, bot });
+    } else if (ks[i].h < ks[i - 2].l) {
+      const bot = ks[i].h, top = ks[i - 2].l;
+      const mitigated = ks.slice(i + 1).some((k) => k.h >= top);
+      if (!mitigated) out.push({ dir: "Bear", top, bot });
+    }
   }
-  return out.slice(-4);
+  return out.slice(-6);
 }
 
 function analyze(ks) {
@@ -97,7 +112,7 @@ function analyze(ks) {
   const eq = (rHi + rLo) / 2;
   const pos = (c - rLo) / (rHi - rLo);
   const zone = pos > 0.7 ? "PREMIUM ⬆️" : pos < 0.3 ? "DISCOUNT ⬇️" : "EQUILIBRIUM ➖";
-  return { c, bias, fvg: fvgs(ks), sw: swings(ks), rHi, rLo, eq, zone, pos };
+  return { c, bias, fvg: fvgs(ks), sw: swings(ks), rHi, rLo, eq, zone, pos, atr: atr(ks) };
 }
 
 function fvgLines(fvg) {
@@ -138,7 +153,7 @@ async function cmdIct() {
   const a = analyze(ks);
   return [
     "📊 <b>SCAN ICT - EMAS (XAU)</b>",
-    `Kerangka: 1H • Harga: $${fmt(a.c)}`,
+    `Kerangka: 1H • Harga: $${fmt(a.c)} • ATR14: $${fmt(a.atr)}`,
     "",
     `🧭 Bias struktur: <b>${a.bias}</b>`,
     `📍 Zon harga: <b>${a.zone}</b> (posisi ${Math.round(a.pos * 100)}% dari julat 50 candle)`,
@@ -183,7 +198,11 @@ async function cmdPlan(force = null) {
   const c = a.c;
   const range = a.rHi - a.rLo;
 
-  const fvg = long ? a.fvg.filter((g) => g.dir === "Bull").at(-1) : a.fvg.filter((g) => g.dir === "Bear").at(-1);
+  const fvgCands = a.fvg
+    .filter((g) => (long ? g.dir === "Bull" && c >= g.bot : g.dir === "Bear" && c <= g.top))
+    .sort((x, y) => Math.abs((x.bot + x.top) / 2 - c) - Math.abs((y.bot + y.top) / 2 - c));
+  const fvg = fvgCands[0];
+
   let zBot, zTop, src;
   if (fvg) {
     zBot = fvg.bot;
@@ -193,46 +212,63 @@ async function cmdPlan(force = null) {
     zBot = a.rLo + range * 0.25;
     zTop = a.eq;
     src = "Zon discount";
+    if (c <= zBot) {
+      zTop = zBot;
+      zBot = a.rLo;
+      src = "Deep discount (dekat swing low)";
+    }
   } else {
     zBot = a.eq;
     zTop = a.rLo + range * 0.75;
     src = "Zon premium";
+    if (c >= zTop) {
+      zBot = zTop;
+      zTop = a.rHi;
+      src = "Deep premium (dekat swing high)";
+    }
   }
 
-  if (long && c <= zBot) {
-    zTop = zBot;
-    zBot = a.rLo;
-    src = "Deep discount (dekat swing low)";
-  }
-  if (!long && c >= zTop) {
-    zBot = zTop;
-    zTop = a.rHi;
-    src = "Deep premium (dekat swing high)";
-  }
+  const waiting = long ? c > zTop : c < zBot;
+  const inZone = c >= zBot && c <= zTop;
+  const mid = (zBot + zTop) / 2;
+  const entry = waiting ? mid : c;
 
-  const entry = (zBot + zTop) / 2;
-  const sl = long ? zBot - 2 : zTop + 2;
+  let status;
+  if (waiting && long) status = `⏳ <b>Belum sampai zon.</b> Tunggu harga turun ke $${fmt(zTop)} (jarak $${fmt(c - zTop)} lagi). Jangan kejar harga.`;
+  else if (waiting && !long) status = `⏳ <b>Belum sampai zon.</b> Tunggu harga naik ke $${fmt(zBot)} (jarak $${fmt(zBot - c)} lagi). Jangan kejar harga.`;
+  else if (inZone) status = `✅ <b>Harga dah dalam zon entry.</b> RR dikira dari harga semasa $${fmt(c)}.`;
+  else status = `✅ <b>Harga dah lepas masuk zon dalam.</b> RR dikira dari harga semasa $${fmt(c)}.`;
+
+  const lawanBias = (long && a.bias.includes("BEARISH")) || (!long && a.bias.includes("BULLISH"));
+  const buffer = Math.max(2, a.atr * 0.3);
+  const sl = long ? Math.min(zBot, entry) - buffer : Math.max(zTop, entry) + buffer;
   const risk = Math.abs(entry - sl);
   const tps = pickTps(long ? [a.eq, a.rHi, ...a.sw.hi] : [a.eq, a.rLo, ...a.sw.lo], entry, long, risk);
   const rr = (tp) => Math.abs(tp - entry) / risk;
   const d = (v) => `${v >= 0 ? "+" : "-"}$${fmt(Math.abs(v))}`;
 
-  return [
+  const lines = [
     `🗺️ <b>PLAN EMAS (XAU)</b> - Harga: $${fmt(c)}`,
     "",
-    `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
+    `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b> • ATR14: $${fmt(a.atr)}`,
+    "",
+    status,
+  ];
+  if (lawanBias) lines.push(`⚠️ Plan ni <b>lawan bias</b> semasa, risiko tinggi. Kecilkan lot atau tunggu confirmation.`);
+  lines.push(
     "",
     `📝 <b>Pelan ${long ? "LONG 🟢" : "SHORT 🔴"}:</b>`,
-    `1️⃣ Entry zon (${src}): $${fmt(zBot)} - $${fmt(zTop)} (tengah $${fmt(entry)})`,
+    `1️⃣ Entry zon (${src}): $${fmt(zBot)} - $${fmt(zTop)} (rujukan $${fmt(entry)})`,
     `2️⃣ Stop loss: $${fmt(sl)} (jarak ${d(sl - entry)})`,
     `3️⃣ TP1: $${fmt(tps[0])} (${d(tps[0] - entry)} • RR 1:${rr(tps[0]).toFixed(1)})`,
     `4️⃣ TP2: $${fmt(tps[1])} (${d(tps[1] - entry)} • RR 1:${rr(tps[1]).toFixed(1)})`,
     `5️⃣ TP3: $${fmt(tps[2])} (${d(tps[2] - entry)} • RR 1:${rr(tps[2]).toFixed(1)})`,
     "",
-    "⚖️ RR dikira dari tengah zon entry. Jarak dalam USD/oz.",
+    "⚖️ Jarak dalam USD/oz. SL ada buffer ATR di luar zon.",
     "",
-    "⚠️ Bukan nasihat kewangan. Guna risiko sendiri.",
-  ].join("\n");
+    "⚠️ Bukan nasihat kewangan. Guna risiko sendiri."
+  );
+  return lines.join("\n");
 }
 
 export default async (req) => {
