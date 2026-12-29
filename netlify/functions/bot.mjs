@@ -281,6 +281,10 @@ async function cmdPlan(force = null) {
   if (lawanBias) lines.push(`⚠️ Plan ni <b>lawan bias</b> semasa, risiko tinggi. Kecilkan lot atau tunggu confirmation.`);
   if (long && a.pos < 0.05) lines.push(`⚠️ Harga tengah buat low baru, jangan tangkap pisau jatuh. Tunggu rejection atau MSS dulu.`);
   if (!long && a.pos > 0.95) lines.push(`⚠️ Harga tengah buat high baru, jangan lawan momentum. Tunggu rejection atau MSS dulu.`);
+  const rr2 = rr(tps[1].v);
+  if (rr2 < 1.5) lines.push(`🚫 <b>RR lemah (TP2 1:${rr2.toFixed(1)}).</b> Tak berbaloi entry kat harga ni, tunggu harga masuk lebih dalam ke zon atau skip plan ni.`);
+  else if (rr2 < 2) lines.push(`🟡 <b>RR sederhana (TP2 1:${rr2.toFixed(1)}).</b> Boleh pertimbang dengan confirmation, lot kecil.`);
+  else lines.push(`🟢 <b>RR cantik (TP2 1:${rr2.toFixed(1)}).</b> Plan ni berbaloi dari segi risiko, tetap tunggu confirmation.`);
   lines.push(
     "",
     `📝 <b>Pelan ${long ? "LONG 🟢" : "SHORT 🔴"}:</b>`,
