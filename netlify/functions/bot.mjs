@@ -199,18 +199,15 @@ async function cmdPlan(force = null) {
     src = "Zon premium";
   }
 
-  const lepas = long ? c <= zBot : c >= zTop;
-  if (lepas) {
-    return [
-      `🗺️ <b>PLAN EMAS (XAU)</b> - Harga: $${fmt(c)}`,
-      "",
-      `🧭 Bias: <b>${a.bias}</b> • Zon: <b>${a.zone}</b>`,
-      "",
-      `⚠️ Harga dah lepas zon ${long ? "LONG" : "SHORT"}, tunggu retracement.`,
-      `Zon tadi: $${fmt(zBot)} - $${fmt(zTop)} (${src})`,
-      "",
-      "⚠️ Bukan nasihat kewangan. Guna risiko sendiri.",
-    ].join("\n");
+  if (long && c <= zBot) {
+    zTop = zBot;
+    zBot = a.rLo;
+    src = "Deep discount (dekat swing low)";
+  }
+  if (!long && c >= zTop) {
+    zBot = zTop;
+    zTop = a.rHi;
+    src = "Deep premium (dekat swing high)";
   }
 
   const entry = (zBot + zTop) / 2;
