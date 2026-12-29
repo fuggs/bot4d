@@ -190,7 +190,7 @@ async function cmdIct() {
 }
 
 function pickTps(cands, entry, long, risk) {
-  const eps = 0.5;
+  const eps = Math.max(3, risk * 0.5);
   const ok = cands
     .filter((x) => (long ? x.v > entry + eps : x.v < entry - eps))
     .sort((a, b) => (long ? a.v - b.v : b.v - a.v));
