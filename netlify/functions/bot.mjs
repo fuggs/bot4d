@@ -81,7 +81,7 @@ function swings(ks) {
     if (ks[i].h > ks[i - 1].h && ks[i].h > ks[i - 2].h && ks[i].h > ks[i + 1].h && ks[i].h > ks[i + 2].h) hi.push(ks[i].h);
     if (ks[i].l < ks[i - 1].l && ks[i].l < ks[i - 2].l && ks[i].l < ks[i + 1].l && ks[i].l < ks[i + 2].l) lo.push(ks[i].l);
   }
-  return { hi: hi.slice(-3), lo: lo.slice(-3) };
+  return { hi: hi.slice(-6), lo: lo.slice(-6) };
 }
 
 function fvgs(ks) {
@@ -112,7 +112,10 @@ function analyze(ks) {
   const eq = (rHi + rLo) / 2;
   const pos = (c - rLo) / (rHi - rLo);
   const zone = pos > 0.7 ? "PREMIUM ⬆️" : pos < 0.3 ? "DISCOUNT ⬇️" : "EQUILIBRIUM ➖";
-  return { c, bias, fvg: fvgs(ks), sw: swings(ks), rHi, rLo, eq, zone, pos, atr: atr(ks) };
+  const sw = swings(ks);
+  const bsl = [...new Set(sw.hi.filter((v) => v > c))].sort((x, y) => x - y).slice(0, 3);
+  const ssl = [...new Set(sw.lo.filter((v) => v < c))].sort((x, y) => y - x).slice(0, 3);
+  return { c, bias, fvg: fvgs(ks), sw, bsl, ssl, rHi, rLo, eq, zone, pos, atr: atr(ks) };
 }
 
 function fvgLines(fvg) {
@@ -163,8 +166,8 @@ async function cmdIct() {
     fvgLines(a.fvg),
     "",
     "💧 <b>Liquidity:</b>",
-    `🔺 BSL (swing high): ${a.sw.hi.map(fmt).join(" | ") || "-"}`,
-    `🔻 SSL (swing low): ${a.sw.lo.map(fmt).join(" | ") || "-"}`,
+    `🔺 BSL atas harga: ${a.bsl.map(fmt).join(" | ") || "tiada, harga dekat high"}`,
+    `🔻 SSL bawah harga: ${a.ssl.map(fmt).join(" | ") || "tiada, harga tengah buat low baru"}`,
     "",
     "ℹ️ Bukan nasihat kewangan. Guna risiko sendiri.",
   ].join("\n");
@@ -173,18 +176,18 @@ async function cmdIct() {
 function pickTps(cands, entry, long, risk) {
   const eps = 0.5;
   const ok = cands
-    .filter((v) => (long ? v > entry + eps : v < entry - eps))
-    .sort((a, b) => (long ? a - b : b - a));
+    .filter((x) => (long ? x.v > entry + eps : x.v < entry - eps))
+    .sort((a, b) => (long ? a.v - b.v : b.v - a.v));
   const out = [];
-  for (const v of ok) {
-    if (!out.length || (long ? v > out[out.length - 1] + eps : v < out[out.length - 1] - eps)) out.push(v);
+  for (const x of ok) {
+    if (!out.length || (long ? x.v > out[out.length - 1].v + eps : x.v < out[out.length - 1].v - eps)) out.push(x);
     if (out.length === 3) break;
   }
   let mult = 1;
   while (out.length < 3 && mult <= 20) {
     const v = long ? entry + risk * mult : entry - risk * mult;
     const last = out[out.length - 1];
-    if (!out.length || (long ? v > last + eps : v < last - eps)) out.push(v);
+    if (!out.length || (long ? v > last.v + eps : v < last.v - eps)) out.push({ v, src: "unjuran RR" });
     mult++;
   }
   return out.slice(0, 3);
@@ -241,9 +244,15 @@ async function cmdPlan(force = null) {
 
   const lawanBias = (long && a.bias.includes("BEARISH")) || (!long && a.bias.includes("BULLISH"));
   const buffer = Math.max(2, a.atr * 0.3);
-  const sl = long ? Math.min(zBot, entry) - buffer : Math.max(zTop, entry) + buffer;
+  let sl = long ? Math.min(zBot, entry) - buffer : Math.max(zTop, entry) + buffer;
+  const minRisk = a.atr * 0.75;
+  if (Math.abs(entry - sl) < minRisk) sl = long ? entry - minRisk : entry + minRisk;
   const risk = Math.abs(entry - sl);
-  const tps = pickTps(long ? [a.eq, a.rHi, ...a.sw.hi] : [a.eq, a.rLo, ...a.sw.lo], entry, long, risk);
+
+  const cands = long
+    ? [{ v: a.eq, src: "equilibrium" }, { v: a.rHi, src: "range high" }, ...a.bsl.map((v) => ({ v, src: "BSL" }))]
+    : [{ v: a.eq, src: "equilibrium" }, { v: a.rLo, src: "range low" }, ...a.ssl.map((v) => ({ v, src: "SSL" }))];
+  const tps = pickTps(cands, entry, long, risk);
   const rr = (tp) => Math.abs(tp - entry) / risk;
   const d = (v) => `${v >= 0 ? "+" : "-"}$${fmt(Math.abs(v))}`;
 
@@ -255,16 +264,18 @@ async function cmdPlan(force = null) {
     status,
   ];
   if (lawanBias) lines.push(`⚠️ Plan ni <b>lawan bias</b> semasa, risiko tinggi. Kecilkan lot atau tunggu confirmation.`);
+  if (long && a.pos < 0.05) lines.push(`⚠️ Harga tengah buat low baru, jangan tangkap pisau jatuh. Tunggu rejection atau MSS dulu.`);
+  if (!long && a.pos > 0.95) lines.push(`⚠️ Harga tengah buat high baru, jangan lawan momentum. Tunggu rejection atau MSS dulu.`);
   lines.push(
     "",
     `📝 <b>Pelan ${long ? "LONG 🟢" : "SHORT 🔴"}:</b>`,
     `1️⃣ Entry zon (${src}): $${fmt(zBot)} - $${fmt(zTop)} (rujukan $${fmt(entry)})`,
     `2️⃣ Stop loss: $${fmt(sl)} (jarak ${d(sl - entry)})`,
-    `3️⃣ TP1: $${fmt(tps[0])} (${d(tps[0] - entry)} • RR 1:${rr(tps[0]).toFixed(1)})`,
-    `4️⃣ TP2: $${fmt(tps[1])} (${d(tps[1] - entry)} • RR 1:${rr(tps[1]).toFixed(1)})`,
-    `5️⃣ TP3: $${fmt(tps[2])} (${d(tps[2] - entry)} • RR 1:${rr(tps[2]).toFixed(1)})`,
+    `3️⃣ TP1: $${fmt(tps[0].v)} (${tps[0].src} • ${d(tps[0].v - entry)} • RR 1:${rr(tps[0].v).toFixed(1)})`,
+    `4️⃣ TP2: $${fmt(tps[1].v)} (${tps[1].src} • ${d(tps[1].v - entry)} • RR 1:${rr(tps[1].v).toFixed(1)})`,
+    `5️⃣ TP3: $${fmt(tps[2].v)} (${tps[2].src} • ${d(tps[2].v - entry)} • RR 1:${rr(tps[2].v).toFixed(1)})`,
     "",
-    "⚖️ Jarak dalam USD/oz. SL ada buffer ATR di luar zon.",
+    "⚖️ Jarak dalam USD/oz. SL minimum 0.75x ATR supaya RR tak menipu.",
     "",
     "⚠️ Bukan nasihat kewangan. Guna risiko sendiri."
   );
