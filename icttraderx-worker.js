@@ -48,30 +48,38 @@ async function getSpread(){
   }catch(e){}
   return null;
 }
-let newsCache={t:0,list:[]};
+let newsCache={t:0,list:null};
 async function getNews(){
-  if(Date.now()-newsCache.t<30*60000&&newsCache.list.length) return newsCache.list;
-  try{
-    const d=await jget("https://nfs.faireconomy.media/ff_calendar_thisweek.json",8000);
-    const list=(Array.isArray(d)?d:[]).filter(x=>x.country==="USD"&&x.impact==="High").map(x=>({title:x.title,time:Date.parse(x.date),forecast:x.forecast||"",previous:x.previous||""})).filter(x=>x.time).sort((a,b)=>a.time-b.time);
-    newsCache={t:Date.now(),list};
-    return list;
-  }catch(e){ return newsCache.list; }
+  if(Date.now()-newsCache.t<30*60000&&newsCache.list) return newsCache.list;
+  const urls=["https://nfs.faireconomy.media/ff_calendar_thisweek.json","https://nfs.faireconomy.media/ff_calendar_nextweek.json"];
+  let all=[];
+  for(const u of urls){
+    try{
+      const d=await jget(u,8000);
+      if(Array.isArray(d)) all=all.concat(d);
+    }catch(e){}
+  }
+  if(!all.length) return null;
+  const list=all.filter(x=>x.country==="USD"&&x.impact==="High").map(x=>({title:x.title,time:Date.parse(x.date),forecast:x.forecast||"",previous:x.previous||""})).filter(x=>x.time).sort((a,b)=>a.time-b.time);
+  newsCache={t:Date.now(),list};
+  return list;
 }
 function newsStatus(list){
+  if(!list) return {unknown:true,block:false,dekat:null,next:null};
   const now=Date.now();
   const dekat=list.find(x=>Math.abs(x.time-now)<=30*60000);
   const next=list.find(x=>x.time>now);
-  return {block:!!dekat,dekat:dekat||null,next:next||null};
+  return {unknown:false,block:!!dekat,dekat:dekat||null,next:next||null};
 }
 function jamMYT(t){ const d=new Date(t+8*3600*1000); return d.toISOString().slice(5,10)+" "+d.toISOString().slice(11,16); }
 function newsText(list){
+  if(!list) return `📰 <b>NEWS USD IMPACT TINGGI (ForexFactory)</b>\n⚠️ Bot tak dapat tarik kalendar ForexFactory sekarang. Dia tak tahu ada news ke tak, jadi jangan anggap selamat. Semak forexfactory.com manual sebelum entry, terutama 8.30 malam.`;
   const st=newsStatus(list), now=Date.now();
   let t=`📰 <b>NEWS USD IMPACT TINGGI (ForexFactory)</b>\n`;
   if(st.block) t+=`🚫 <b>SEKARANG ZON NEWS</b>: ${st.dekat.title} (${jamMYT(st.dekat.time)} MYT). Jangan entry, tunggu 30 minit lepas news.\n\n`;
   else t+=`✅ Sekarang bukan zon news, selamat dari segi news.\n\n`;
   const akan=list.filter(x=>x.time>now-3600000).slice(0,6);
-  if(!akan.length) return t+`Tak ada news High USD dalam jadual minggu ni.`;
+  if(!akan.length) return t+`Kalendar dapat ditarik, memang tak ada news High USD akan datang dalam jadual.`;
   akan.forEach(x=>{ const min=Math.round((x.time-now)/60000); t+=`• ${jamMYT(x.time)} MYT - ${x.title}${x.forecast?" (forecast "+x.forecast+", previous "+x.previous+")":""} ${min>0?"(lagi "+(min>=60?Math.floor(min/60)+"j "+(min%60)+"m":min+"m")+")":"(dah lepas)"}\n`; });
   t+=`\nBot block entry 30 minit sebelum dan selepas news ni.`;
   return t;
@@ -143,9 +151,10 @@ function sbScan(c15,dir,live){
   return {f,displacement:body>a.atr*0.7,inZone:live>=f.lo&&live<=f.hi,jarak:live<f.lo?f.lo-live:live>f.hi?live-f.hi:0,atr15:a.atr};
 }
 function sbText(dir,live,aD,c15,news){
-  const sb=silverBullet(), scan=sbScan(c15,dir,live), st=newsStatus(news||[]);
+  const sb=silverBullet(), scan=sbScan(c15,dir,live), st=newsStatus(news);
   let t=`🥈 <b>SILVER BULLET ${dir.toUpperCase()}</b>\n🕐 ${sb.name} ${sb.aktif?"✅ window tengah buka":"⏳ window belum buka"}\nHarga: $${fmt(live)} • Bias Daily: ${aD.bias}\n`;
   if(st.block) t+=`🚫 ZON NEWS: ${st.dekat.title}, jangan entry walaupun setup cantik.\n`;
+  if(st.unknown) t+=`⚠️ News tak dapat semak, tengok ForexFactory manual.\n`;
   t+="\n";
   if(!scan) return t+`❌ Tak ada FVG 15m ${dir==="long"?"bullish":"bearish"} yang cukup saiz dalam 10 candle terakhir. FVG kecil bawah $1 diabaikan. Belum ada setup, tunggu sweep + displacement dulu.`;
   const {f}=scan;
@@ -161,10 +170,10 @@ function pickTps(cands,entry,risk,dir){
 }
 async function getAll(){ const [live,cD,c4,c1,c15,spread,news]=await Promise.all([getGoldPrice(),getCandles("1d"),getCandles("4h"),getCandles("1h"),getCandles("15m"),getSpread(),getNews()]); return {live,cD,c4,c1,c15,spread,news,aD:analyze(cD),a4:analyze(c4),a1:analyze(c1)}; }
 function header(live,aD,a4,a1,spread,news){
-  const kz=killzone(), sb=silverBullet(), st=newsStatus(news||[]);
+  const kz=killzone(), sb=silverBullet(), st=newsStatus(news);
   let t=`🗺️ <b>PLAN EMAS (XAU/USD)</b> - Harga live: $${fmt(live)}\n🕐 Session: ${kz.name} ${kz.aktif?"✅ masa entry ICT":"⏳ bukan masa entry, tunggu Killzone"}\n🥈 Silver Bullet: ${sb.aktif?"✅ "+sb.name:"⏳ "+sb.name}\n`;
-  t+=st.block?`📰 News: 🚫 ZON NEWS ${st.dekat.title} (${jamMYT(st.dekat.time)} MYT), jangan entry\n`:st.next?`📰 News High seterusnya: ${st.next.title} ${jamMYT(st.next.time)} MYT\n`:`📰 News: tak ada High USD terdekat\n`;
-  t+=spread!==null&&spread!==undefined?`💱 Spread: $${fmt(spread)} ${spread>0.8?"🚫 mengarut, jangan entry":"✅ normal"}\n`:`💱 Spread: tak dapat baca\n`;
+  t+=st.unknown?`📰 News: ⚠️ tak dapat semak kalendar, tengok ForexFactory manual\n`:st.block?`📰 News: 🚫 ZON NEWS ${st.dekat.title} (${jamMYT(st.dekat.time)} MYT), jangan entry\n`:st.next?`📰 News High seterusnya: ${st.next.title} ${jamMYT(st.next.time)} MYT\n`:`📰 News: kalendar ok, tak ada High USD akan datang\n`;
+  t+=spread!==null&&spread!==undefined?`💱 Spread: $${fmt(spread)} ${spread>0.8?"🚫 mengarut, jangan entry":"✅ normal"}\n`:`💱 Spread: tak dapat baca, semak kat MT5 sebelum entry\n`;
   t+=`\n📅 Bias Daily: <b>${aD.bias}</b> ${aD.bias==="BULLISH"?"📈":"📉"}\n🕓 Bias 4H: <b>${a4.bias}</b> ${a4.bias===aD.bias?"✅ sehaluan Daily":"⚠️ lawan Daily"}\n🧭 Bias 1H: <b>${a1.bias}</b> ${a1.bias==="BULLISH"?"📈":"📉"} • Zon: ${a1.zone} • ATR14: $${fmt(a1.atr)}\n`;
   return t;
 }
@@ -207,9 +216,10 @@ function planText(dir,live,aD,a4,a1,c15,cD,c1,spread,news){
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH");
   const lokasiSalah=(!long&&live<a1.eq)||(long&&live>a1.eq);
   const jarakZon=live<zlo?zlo-live:live>zhi?live-zhi:0;
-  const conf=confirm15(c15,dir), kz=killzone(), st=newsStatus(news||[]);
-  const spreadOk=spread===null||spread===undefined||spread<=0.8;
+  const conf=confirm15(c15,dir), kz=killzone(), st=newsStatus(news);
+  const spreadBad=spread!==null&&spread!==undefined&&spread>0.8;
   const biasOk=!lawanD&&!lawan&&a4.bias===aD.bias;
+  const newsLabel=st.unknown?"News tak dapat semak, tengok ForexFactory manual":st.block?"Zon news "+st.dekat.title+", jangan entry":spreadBad?"Spread mengarut $"+fmt(spread)+", jangan entry":(spread===null||spread===undefined)?"Bebas news High, spread semak kat MT5":"Bebas news High dan spread normal";
   const checks=[
     ["Bias Daily/4H/1H sehaluan"+(lawanD?" (lawan Daily, counter-trend)":""),biasOk],
     ["Dalam Killzone",kz.aktif],
@@ -217,10 +227,10 @@ function planText(dir,live,aD,a4,a1,c15,cD,c1,spread,news){
     ["Harga dalam/dekat zon"+(jarakZon>0?" (jauh $"+fmt(jarakZon)+")":""),jarakZon<=a1.atr],
     ["Confirmation 15m",conf.startsWith("✅")],
     ["RR berbaloi (TP2 1:"+rr2.toFixed(1)+")",rr2>=1.5&&jarakZon<=a1.atr*2],
-    [st.block?"Zon news "+st.dekat.title+", jangan entry":!spreadOk?"Spread mengarut $"+fmt(spread)+", jangan entry":"Bebas news High dan spread normal",!st.block&&spreadOk]
+    [newsLabel,!st.unknown&&!st.block&&!spreadBad]
   ];
   const skor=checks.filter(x=>x[1]).length;
-  const verdict=(st.block||!spreadOk)?"🚫 BLOCK, news/spread tengah mengarut, jangan entry":skor>=6?"🟢 SEDIA, setup layak dipertimbang":skor===5?"🟡 HAMPIR, tunggu satu dua syarat lagi":"🔴 TUNGGU, jangan entry lagi";
+  const verdict=(st.block||spreadBad)?"🚫 BLOCK, news/spread tengah mengarut, jangan entry":skor>=6?"🟢 SEDIA, setup layak dipertimbang":skor===5?"🟡 HAMPIR, tunggu satu dua syarat lagi":"🔴 TUNGGU, jangan entry lagi";
   let t=header(live,aD,a4,a1,spread,news)+"\n";
   t+=`🏆 <b>Skor setup ${dir.toUpperCase()}: ${skor}/7</b>\n`;
   checks.forEach(x=>{ t+=`${x[1]?"✅":"❌"} ${x[0]}\n`; });
@@ -247,9 +257,9 @@ async function checkAlert(forceChatId){
   const {zlo,zhi,zlabel}=getZone(dir,live,a1);
   const inZone=live>=zlo&&live<=zhi;
   const jarak=live<zlo?zlo-live:live>zhi?live-zhi:0;
-  const st=newsStatus(news||[]);
+  const st=newsStatus(news);
   if(forceChatId){
-    return `🔔 <b>Alert ${ENV.CHAT_ID?"hidup":"belum hidup, CHAT_ID belum masuk"}</b>, check tiap 15 minit masa Killzone saja.\n🕐 Session sekarang: ${kz.name} ${kz.aktif?"✅":"⏳ alert senyap masa ni"}\n🥈 Silver Bullet: ${silverBullet().name}\n📰 News: ${st.block?"🚫 zon news "+st.dekat.title:"✅ bebas news"}\n💱 Spread: ${spread!==null&&spread!==undefined?"$"+fmt(spread):"tak dapat baca"}\n\nHarga: $${fmt(live)}\nBias Daily: ${aD.bias}\nPlan semasa: ${dir.toUpperCase()} (${zlabel})\nZon: $${fmt(zlo)} - $${fmt(zhi)}\n${inZone?"✅ Harga dah dalam zon sekarang.":"⏳ Jauh lagi $"+fmt(jarak)+" dari zon."}`;
+    return `🔔 <b>Alert ${ENV.CHAT_ID?"hidup":"belum hidup, CHAT_ID belum masuk"}</b>, check tiap 15 minit masa Killzone saja.\n🕐 Session sekarang: ${kz.name} ${kz.aktif?"✅":"⏳ alert senyap masa ni"}\n🥈 Silver Bullet: ${silverBullet().name}\n📰 News: ${st.unknown?"⚠️ tak dapat semak":st.block?"🚫 zon news "+st.dekat.title:"✅ bebas news"}\n💱 Spread: ${spread!==null&&spread!==undefined?"$"+fmt(spread):"tak dapat baca"}\n\nHarga: $${fmt(live)}\nBias Daily: ${aD.bias}\nPlan semasa: ${dir.toUpperCase()} (${zlabel})\nZon: $${fmt(zlo)} - $${fmt(zhi)}\n${inZone?"✅ Harga dah dalam zon sekarang.":"⏳ Jauh lagi $"+fmt(jarak)+" dari zon."}`;
   }
   if(!ENV.CHAT_ID) return;
   if(st.block||(spread!==null&&spread!==undefined&&spread>0.8)){
@@ -275,7 +285,7 @@ async function handle(text,chatId){
   if(cmd==="/alert") return checkAlert(chatId);
   if(cmd==="/news") return newsText(await getNews());
   if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/news - News USD impact tinggi ForexFactory\n/lot 1000 1 - Kira lot, modal $1000 risiko 1%\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
-  if(cmd==="/harga"){ const [p,spread]=await Promise.all([getGoldPrice(),getSpread()]); return `💰 Harga XAU/USD semasa: <b>$${fmt(p)}</b>${spread!==null?"\n💱 Spread: $"+fmt(spread)+(spread>0.8?" 🚫 mengarut":" ✅ normal"):""}`; }
+  if(cmd==="/harga"){ const [p,spread]=await Promise.all([getGoldPrice(),getSpread()]); return `💰 Harga XAU/USD semasa: <b>$${fmt(p)}</b>${spread!==null?"\n💱 Spread: $"+fmt(spread)+(spread>0.8?" 🚫 mengarut":" ✅ normal"):"\n💱 Spread tak dapat baca, semak kat MT5"}`; }
   if(cmd==="/lot"){
     const modal=parseFloat(parts[1]), risiko=parseFloat(parts[2]);
     if(!modal||!risiko) return `🧮 Cara guna: /lot modal risiko\nContoh: /lot 1000 1\nMaksudnya modal $1000, risiko 1% = $10.`;
