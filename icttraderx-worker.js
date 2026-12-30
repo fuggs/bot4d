@@ -2,21 +2,28 @@ let ENV = {};
 const TG = "https://api.telegram.org";
 const tok = () => ENV.BOT_TOKEN || ENV.TOKEN || "";
 const seen = new Set();
-let lastAlertKey = "";
+let lastAlertKey = "", lastSbKey = "";
 function isDup(id){ if(seen.has(id)) return true; seen.add(id); if(seen.size>500) for(const v of [...seen].slice(0,250)) seen.delete(v); return false; }
 const fmt=n=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const sgn=n=>(n>=0?"+":"-")+"$"+fmt(Math.abs(n));
 async function tg(name,body){ const r=await fetch(`${TG}/bot${tok()}/${name}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}); return r.ok; }
 async function send(chatId,text){ return tg("sendMessage",{chat_id:chatId,text,parse_mode:"HTML",disable_web_page_preview:true}); }
 async function jget(url,ms=10000){ const r=await fetch(url,{signal:AbortSignal.timeout(ms)}); if(!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }
+function mytNow(){ return new Date(Date.now() + 8*3600*1000); }
 function killzone(){
-  const myt = new Date(Date.now() + 8*3600*1000);
-  const h = myt.getUTCHours(), day = myt.getUTCDay();
+  const myt = mytNow(), h = myt.getUTCHours(), day = myt.getUTCDay();
   if(day===0 || day===6) return {name:"Weekend, market tutup", aktif:false};
   if(h>=15 && h<18) return {name:"London Killzone 🇬🇧", aktif:true};
   if(h>=20 && h<23) return {name:"New York Killzone 🇺🇸", aktif:true};
   if(h>=8 && h<15) return {name:"Asia Session", aktif:false};
   return {name:"Luar Killzone", aktif:false};
+}
+function silverBullet(){
+  const myt = mytNow(), h = myt.getUTCHours(), day = myt.getUTCDay();
+  if(day===0 || day===6) return {name:"Weekend", aktif:false};
+  if(h===15) return {name:"London Silver Bullet 🇬🇧 3-4 petang", aktif:true};
+  if(h===22) return {name:"New York Silver Bullet 🇺🇸 10-11 malam", aktif:true};
+  return {name:"Luar window Silver Bullet (3-4ptg / 10-11mlm)", aktif:false};
 }
 const cache = new Map();
 async function td(path){
@@ -57,6 +64,23 @@ function confirm15(c,dir){
   if(dir==="short"){ const sw=a.lo[a.lo.length-1]; if(sw&&last.c<sw.p) return "✅ 15m dah pecah bawah swing low, confirmation short ada."; if(last.c<last.o&&body>a.atr*0.7) return "✅ 15m ada candle bearish besar (displacement)."; return "⏳ 15m belum ada confirmation short, tunggu pecah bawah swing low 15m."; }
   const sw=a.hi[a.hi.length-1]; if(sw&&last.c>sw.p) return "✅ 15m dah pecah atas swing high, confirmation long ada."; if(last.c>last.o&&body>a.atr*0.7) return "✅ 15m ada candle bullish besar (displacement)."; return "⏳ 15m belum ada confirmation long, tunggu pecah atas swing high 15m.";
 }
+function sbScan(c15,dir,live){
+  const a=analyze(c15), type=dir==="long"?"bull":"bear";
+  const recent=a.fvgs.filter(f=>f.type===type&&f.i>=c15.length-10);
+  if(!recent.length) return null;
+  const f=recent.sort((x,y)=>Math.abs((x.lo+x.hi)/2-live)-Math.abs((y.lo+y.hi)/2-live))[0];
+  const disp=c15[f.i-1], body=Math.abs(disp.c-disp.o);
+  return {f,displacement:body>a.atr*0.7,inZone:live>=f.lo&&live<=f.hi,jarak:live<f.lo?f.lo-live:live>f.hi?live-f.hi:0,atr15:a.atr};
+}
+function sbText(dir,live,aD,c15){
+  const sb=silverBullet(), scan=sbScan(c15,dir,live);
+  let t=`🥈 <b>SILVER BULLET ${dir.toUpperCase()}</b>\n🕐 ${sb.name} ${sb.aktif?"✅ window tengah buka":"⏳ window belum buka"}\nHarga: $${fmt(live)} • Bias Daily: ${aD.bias}\n\n`;
+  if(!scan) return t+`❌ Tak ada FVG 15m ${dir==="long"?"bullish":"bearish"} terbaru (10 candle terakhir). Belum ada setup, tunggu sweep + displacement dulu.`;
+  const {f}=scan;
+  t+=`${scan.displacement?"✅":"❌"} Displacement lahirkan FVG\n✅ FVG 15m: $${fmt(f.lo)} - $${fmt(f.hi)} (CE $${fmt((f.lo+f.hi)/2)})\n${scan.inZone?"✅ Harga dah dalam FVG, ni zon entry Silver Bullet.":"⏳ Harga jauh $"+fmt(scan.jarak)+" dari FVG, tunggu harga retrace masuk FVG."}\n`;
+  t+=sb.aktif&&scan.displacement?"\n🟢 Setup Silver Bullet hidup dalam window dia. Entry kat FVG/CE, SL belakang swing sweep, target liquidity sebelah sana, BE bila 1:1.":"\n🔴 Setup belum lengkap, jangan paksa entry luar window.";
+  return t;
+}
 function pickTps(cands,entry,risk,dir){
   const eps=Math.max(3,risk*0.5), ok=cands.filter(x=>dir==="long"?x.p>entry+eps:x.p<entry-eps).sort((a,b)=>Math.abs(a.p-entry)-Math.abs(b.p-entry)), out=[];
   for(const x of ok){ if(out.length>=3) break; if(out.some(y=>Math.abs(y.p-x.p)<eps)) continue; out.push(x); }
@@ -65,8 +89,8 @@ function pickTps(cands,entry,risk,dir){
 }
 async function getAll(){ const [live,cD,c4,c1,c15]=await Promise.all([getGoldPrice(),getCandles("1d"),getCandles("4h"),getCandles("1h"),getCandles("15m")]); return {live,aD:analyze(cD),a4:analyze(c4),a1:analyze(c1),c15}; }
 function header(live,aD,a4,a1){
-  const kz=killzone();
-  return `🗺️ <b>PLAN EMAS (XAU/USD)</b> - Harga live: $${fmt(live)}\n🕐 Session: ${kz.name} ${kz.aktif?"✅ masa entry ICT":"⏳ bukan masa entry, tunggu Killzone"}\n\n📅 Bias Daily: <b>${aD.bias}</b> ${aD.bias==="BULLISH"?"📈":"📉"}\n🕓 Bias 4H: <b>${a4.bias}</b> ${a4.bias===aD.bias?"✅ sehaluan Daily":"⚠️ lawan Daily"}\n🧭 Bias 1H: <b>${a1.bias}</b> ${a1.bias==="BULLISH"?"📈":"📉"} • Zon: ${a1.zone} • ATR14: $${fmt(a1.atr)}\n`;
+  const kz=killzone(), sb=silverBullet();
+  return `🗺️ <b>PLAN EMAS (XAU/USD)</b> - Harga live: $${fmt(live)}\n🕐 Session: ${kz.name} ${kz.aktif?"✅ masa entry ICT":"⏳ bukan masa entry, tunggu Killzone"}\n🥈 Silver Bullet: ${sb.aktif?"✅ "+sb.name:"⏳ "+sb.name}\n\n📅 Bias Daily: <b>${aD.bias}</b> ${aD.bias==="BULLISH"?"📈":"📉"}\n🕓 Bias 4H: <b>${a4.bias}</b> ${a4.bias===aD.bias?"✅ sehaluan Daily":"⚠️ lawan Daily"}\n🧭 Bias 1H: <b>${a1.bias}</b> ${a1.bias==="BULLISH"?"📈":"📉"} • Zon: ${a1.zone} • ATR14: $${fmt(a1.atr)}\n`;
 }
 function getZone(dir,live,a1){
   const long=dir==="long"; let zlo,zhi,zlabel;
@@ -93,8 +117,8 @@ function planText(dir,live,aD,a4,a1,c15){
   const checks=[
     ["Bias Daily/4H/1H sehaluan"+(lawanD?" (lawan Daily, counter-trend)":""),biasOk],
     ["Dalam Killzone",kz.aktif],
-    ["Lokasi "+(long?"discount":"premium")+" betul (eq $${fmt(a1.eq)})",!lokasiSalah],
-    ["Harga dalam/dekat zon"+(jarakZon>0?` (jauh $${fmt(jarakZon)})`:""),jarakZon<=a1.atr],
+    ["Lokasi "+(long?"discount":"premium")+" betul (eq $"+fmt(a1.eq)+")",!lokasiSalah],
+    ["Harga dalam/dekat zon"+(jarakZon>0?" (jauh $"+fmt(jarakZon)+")":""),jarakZon<=a1.atr],
     ["Confirmation 15m",conf.startsWith("✅")],
     ["RR berbaloi (TP2 1:"+rr2.toFixed(1)+")",rr2>=1.5&&jarakZon<=a1.atr*2]
   ];
@@ -107,6 +131,11 @@ function planText(dir,live,aD,a4,a1,c15){
   t+=conf+"\n\n";
   t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)}${inZone?", harga dah dalam zon":", harga belum sampai zon"})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
   tps.forEach((x,i)=>{ t+=`${i+3}️⃣ TP${i+1}: $${fmt(x.p)} (${x.label} • ${sgn(x.p-ref)} • RR 1:${(Math.abs(x.p-ref)/risk).toFixed(1)})\n`; });
+  const mid=(zlo+zhi)/2;
+  const layers=long?[[zhi,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zlo,"30% hujung zon"]]:[[zlo,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zhi,"30% hujung zon"]];
+  t+=`\n🔫 <b>Entry Shotgun (tabur 3 lapis, SL sama):</b>\n`;
+  layers.forEach(x=>{ t+=`• $${fmt(x[0])} - ${x[1]}\n`; });
+  t+=`Risiko total tetap sama, bahagi lot ikut peratus tu. Kalau harga sentuh tepi zon je, kau dah dapat 40% posisi.\n`;
   const s=long?1:-1, p1=ref+s*risk, p2=ref+s*risk*2;
   t+=`\n🛡️ <b>Pengurusan trade (BE):</b>\n• Harga sampai $${fmt(p1)} (profit 1:1), alih SL ke entry $${fmt(ref)}, jadi BE\n• Harga sampai $${fmt(p2)} (profit 1:2), alih SL ke $${fmt(p1)}, lock profit 1:1\n• TP biar jalan, jangan tutup awal sebab takut\n`;
   t+=`\n⚠️ Bukan nasihat kewangan. Guna risiko sendiri.`;
@@ -121,9 +150,15 @@ async function checkAlert(forceChatId){
   const inZone=live>=zlo&&live<=zhi;
   const jarak=live<zlo?zlo-live:live>zhi?live-zhi:0;
   if(forceChatId){
-    return `🔔 <b>Alert ${ENV.CHAT_ID?"hidup":"belum hidup, CHAT_ID belum masuk"}</b>, check tiap 15 minit masa Killzone saja.\n🕐 Session sekarang: ${kz.name} ${kz.aktif?"✅":"⏳ alert senyap masa ni"}\n\nHarga: $${fmt(live)}\nBias Daily: ${aD.bias}\nPlan semasa: ${dir.toUpperCase()} (${zlabel})\nZon: $${fmt(zlo)} - $${fmt(zhi)}\n${inZone?"✅ Harga dah dalam zon sekarang.":"⏳ Jauh lagi $"+fmt(jarak)+" dari zon."}`;
+    return `🔔 <b>Alert ${ENV.CHAT_ID?"hidup":"belum hidup, CHAT_ID belum masuk"}</b>, check tiap 15 minit masa Killzone saja.\n🕐 Session sekarang: ${kz.name} ${kz.aktif?"✅":"⏳ alert senyap masa ni"}\n🥈 Silver Bullet: ${silverBullet().name}\n\nHarga: $${fmt(live)}\nBias Daily: ${aD.bias}\nPlan semasa: ${dir.toUpperCase()} (${zlabel})\nZon: $${fmt(zlo)} - $${fmt(zhi)}\n${inZone?"✅ Harga dah dalam zon sekarang.":"⏳ Jauh lagi $"+fmt(jarak)+" dari zon."}`;
   }
-  if(!ENV.CHAT_ID || !inZone) return;
+  if(!ENV.CHAT_ID) return;
+  const sb=silverBullet(), scan=sbScan(c15,dir,live);
+  if(sb.aktif&&scan&&scan.displacement&&scan.inZone){
+    const key="sb-"+dir+"-"+Math.round(scan.f.lo)+"-"+new Date().toISOString().slice(0,13);
+    if(key!==lastSbKey){ lastSbKey=key; await send(ENV.CHAT_ID,`🚨 <b>SILVER BULLET ${dir.toUpperCase()}</b>\n\n`+sbText(dir,live,aD,c15)); }
+  }
+  if(!inZone) return;
   const key=dir+"-"+Math.round(zlo)+"-"+Math.round(zhi)+"-"+new Date().toISOString().slice(0,13);
   if(key===lastAlertKey) return;
   lastAlertKey=key;
@@ -133,10 +168,11 @@ async function handle(text,chatId){
   const cmd=text.trim().toLowerCase().split("@")[0].split(" ")[0];
   if(cmd==="/id") return "🆔 Chat ID kau: <b>"+chatId+"</b>";
   if(cmd==="/alert") return checkAlert(chatId);
-  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
+  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
   if(cmd==="/harga"){ const p=await getGoldPrice(); return `💰 Harga XAU/USD semasa: <b>$${fmt(p)}</b>`; }
-  if(["/ict","/plan","/long","/short"].includes(cmd)){
+  if(["/ict","/plan","/long","/short","/sb"].includes(cmd)){
     const {live,aD,a4,a1,c15}=await getAll();
+    if(cmd==="/sb") return sbText(a1.bias==="BULLISH"?"long":"short",live,aD,c15);
     if(cmd==="/ict") return header(live,aD,a4,a1)+`\n📐 Range 1H: $${fmt(a1.rangeLow)} - $${fmt(a1.rangeHigh)}\n⚖️ Equilibrium: $${fmt(a1.eq)}\n📐 Range 4H: $${fmt(a4.rangeLow)} - $${fmt(a4.rangeHigh)}\n📐 Range Daily: $${fmt(aD.rangeLow)} - $${fmt(aD.rangeHigh)}\n\n`+confirm15(c15,a1.bias==="BULLISH"?"long":"short")+`\n\nTaip /plan untuk pelan ikut bias, atau /long /short asing-asing.`;
     const dir=cmd==="/long"?"long":cmd==="/short"?"short":(a1.bias==="BULLISH"?"long":"short");
     return planText(dir,live,aD,a4,a1,c15);
