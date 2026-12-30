@@ -91,34 +91,25 @@ function planText(dir,live,aD,a4,a1,c15){
   const conf=confirm15(c15,dir), kz=killzone();
   const biasOk=!lawanD&&!lawan&&a4.bias===aD.bias;
   const checks=[
-    ["Bias Daily/4H/1H sehaluan",biasOk],
+    ["Bias Daily/4H/1H sehaluan"+(lawanD?" (lawan Daily, counter-trend)":""),biasOk],
     ["Dalam Killzone",kz.aktif],
-    ["Lokasi premium/discount betul",!lokasiSalah],
-    ["Harga dalam/dekat zon",jarakZon<=a1.atr],
+    ["Lokasi "+(long?"discount":"premium")+" betul (eq $${fmt(a1.eq)})",!lokasiSalah],
+    ["Harga dalam/dekat zon"+(jarakZon>0?` (jauh $${fmt(jarakZon)})`:""),jarakZon<=a1.atr],
     ["Confirmation 15m",conf.startsWith("✅")],
-    ["RR berbaloi",rr2>=1.5&&jarakZon<=a1.atr*2]
+    ["RR berbaloi (TP2 1:"+rr2.toFixed(1)+")",rr2>=1.5&&jarakZon<=a1.atr*2]
   ];
   const skor=checks.filter(x=>x[1]).length;
   const verdict=skor>=5?"🟢 SEDIA, setup layak dipertimbang":skor===4?"🟡 HAMPIR, tunggu satu dua syarat lagi":"🔴 TUNGGU, jangan entry lagi";
   let t=header(live,aD,a4,a1)+"\n";
   t+=`🏆 <b>Skor setup ${dir.toUpperCase()}: ${skor}/6</b>\n`;
   checks.forEach(x=>{ t+=`${x[1]?"✅":"❌"} ${x[0]}\n`; });
-  t+=`<b>Verdict: ${verdict}</b>\n\n`;
-  t+=inZone?`✅ Harga dah dalam zon entry. RR dikira dari harga live $${fmt(live)}.\n`:`⏳ Harga belum sampai zon. RR dikira dari tepi zon $${fmt(ref)}, tunggu harga ${long?"turun":"naik"} ke zon dulu.\n`;
-  if(jarakZon>a1.atr*2) t+=`🚫 Zon jauh sangat, $${fmt(jarakZon)} dari harga (${(jarakZon/a1.atr).toFixed(1)}x ATR). Plan ni tak praktikal buat masa ni, RR nampak cantik sebab entry jauh. Scan semula bila harga dah dekat.\n`;
-  if(lawanD) t+=`🚫 Plan ni lawan Bias Daily, ni counter-trend. ICT kata ikut Daily, skip atau kecilkan lot sangat-sangat.\n`;
-  else if(lawan) t+=`⚠️ Plan ni lawan bias 1H semasa, tapi sehaluan Daily. Tunggu confirmation 15m.\n`;
-  else t+=`✅ Plan sehaluan Daily, 4H, 1H. Ni setup paling bersih.\n`;
-  if(lokasiSalah) t+=long?`⚠️ Lokasi salah: harga kat PREMIUM, long kat harga mahal. Tunggu retrace turun ke DISCOUNT (bawah $${fmt(a1.eq)}) dulu.\n`:`⚠️ Lokasi salah: harga kat DISCOUNT, short kat harga murah. Tunggu retrace naik ke PREMIUM (atas $${fmt(a1.eq)}) dulu.\n`;
-  else t+=long?`✅ Lokasi betul: long dari DISCOUNT.\n`:`✅ Lokasi betul: short dari PREMIUM.\n`;
-  if(jarakZon>a1.atr*2) t+=`⚪ RR 1:${rr2.toFixed(1)} tu tak dikira, zon terlalu jauh.\n`;
-  else t+=rr2>=1.5?`🟢 RR cantik (TP2 1:${rr2.toFixed(1)}). Plan ni berbaloi dari segi risiko, tetap tunggu confirmation.\n`:rr2>=1?`🟡 RR sederhana (TP2 1:${rr2.toFixed(1)}). Boleh pertimbang, jangan kejar harga.\n`:`🚫 RR lemah (TP2 1:${rr2.toFixed(1)}). Tak berbaloi entry kat harga ni, tunggu harga masuk lebih dalam ke zon atau skip plan ni.\n`;
+  t+=`<b>Verdict: ${verdict}</b>\n`;
   t+=conf+"\n\n";
-  t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
+  t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)}${inZone?", harga dah dalam zon":", harga belum sampai zon"})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
   tps.forEach((x,i)=>{ t+=`${i+3}️⃣ TP${i+1}: $${fmt(x.p)} (${x.label} • ${sgn(x.p-ref)} • RR 1:${(Math.abs(x.p-ref)/risk).toFixed(1)})\n`; });
   const s=long?1:-1, p1=ref+s*risk, p2=ref+s*risk*2;
   t+=`\n🛡️ <b>Pengurusan trade (BE):</b>\n• Harga sampai $${fmt(p1)} (profit 1:1), alih SL ke entry $${fmt(ref)}, jadi BE\n• Harga sampai $${fmt(p2)} (profit 1:2), alih SL ke $${fmt(p1)}, lock profit 1:1\n• TP biar jalan, jangan tutup awal sebab takut\n`;
-  t+=`\n⚖️ Jarak dalam USD/oz. SL minimum 0.75x ATR supaya RR tak menipu.\n\n⚠️ Bukan nasihat kewangan. Guna risiko sendiri.`;
+  t+=`\n⚠️ Bukan nasihat kewangan. Guna risiko sendiri.`;
   return t;
 }
 async function checkAlert(forceChatId){
