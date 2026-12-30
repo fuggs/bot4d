@@ -72,6 +72,8 @@ function getZone(dir,live,a1){
   const long=dir==="long"; let zlo,zhi,zlabel;
   if(long){ const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<a1.eq+a1.atr).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H";} else{zlo=a1.rangeLow;zhi=a1.rangeLow+(a1.rangeHigh-a1.rangeLow)*0.382;zlabel="Deep discount (dekat swing low)";} }
   else{ const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>a1.eq-a1.atr).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H";} else{zlo=a1.eq;zhi=a1.rangeHigh;zlabel="Premium (dekat swing high)";} }
+  const minW=a1.atr*0.5;
+  if(zhi-zlo<minW){ const mid=(zlo+zhi)/2; zlo=mid-minW/2; zhi=mid+minW/2; zlabel+=" (dilebarkan)"; }
   return {zlo,zhi,zlabel};
 }
 function planText(dir,live,aD,a4,a1,c15){
@@ -84,11 +86,14 @@ function planText(dir,live,aD,a4,a1,c15){
   const tps=pickTps(cands,ref,risk,dir), rr2=Math.abs(tps[1].p-ref)/risk;
   const lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH");
+  const lokasiSalah=(!long&&live<a1.eq)||(long&&live>a1.eq);
   let t=header(live,aD,a4,a1)+"\n";
   t+=inZone?`✅ Harga dah dalam zon entry. RR dikira dari harga live $${fmt(live)}.\n`:`⏳ Harga belum sampai zon. RR dikira dari tepi zon $${fmt(ref)}, tunggu harga ${long?"turun":"naik"} ke zon dulu.\n`;
   if(lawanD) t+=`🚫 Plan ni lawan Bias Daily, ni counter-trend. ICT kata ikut Daily, skip atau kecilkan lot sangat-sangat.\n`;
   else if(lawan) t+=`⚠️ Plan ni lawan bias 1H semasa, tapi sehaluan Daily. Tunggu confirmation 15m.\n`;
   else t+=`✅ Plan sehaluan Daily, 4H, 1H. Ni setup paling bersih.\n`;
+  if(lokasiSalah) t+=long?`⚠️ Lokasi salah: harga kat PREMIUM, long kat harga mahal. Tunggu retrace turun ke DISCOUNT (bawah $${fmt(a1.eq)}) dulu.\n`:`⚠️ Lokasi salah: harga kat DISCOUNT, short kat harga murah. Tunggu retrace naik ke PREMIUM (atas $${fmt(a1.eq)}) dulu.\n`;
+  else t+=long?`✅ Lokasi betul: long dari DISCOUNT.\n`:`✅ Lokasi betul: short dari PREMIUM.\n`;
   t+=rr2>=1.5?`🟢 RR cantik (TP2 1:${rr2.toFixed(1)}). Plan ni berbaloi dari segi risiko, tetap tunggu confirmation.\n`:rr2>=1?`🟡 RR sederhana (TP2 1:${rr2.toFixed(1)}). Boleh pertimbang, jangan kejar harga.\n`:`🚫 RR lemah (TP2 1:${rr2.toFixed(1)}). Tak berbaloi entry kat harga ni, tunggu harga masuk lebih dalam ke zon atau skip plan ni.\n`;
   t+=confirm15(c15,dir)+"\n\n";
   t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
