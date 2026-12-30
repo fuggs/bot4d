@@ -66,7 +66,8 @@ function confirm15(c,dir){
 }
 function sbScan(c15,dir,live){
   const a=analyze(c15), type=dir==="long"?"bull":"bear";
-  const recent=a.fvgs.filter(f=>f.type===type&&f.i>=c15.length-10);
+  const minW=Math.max(1,a.atr*0.15);
+  const recent=a.fvgs.filter(f=>f.type===type&&f.i>=c15.length-10&&(f.hi-f.lo)>=minW);
   if(!recent.length) return null;
   const f=recent.sort((x,y)=>Math.abs((x.lo+x.hi)/2-live)-Math.abs((y.lo+y.hi)/2-live))[0];
   const disp=c15[f.i-1], body=Math.abs(disp.c-disp.o);
@@ -75,9 +76,9 @@ function sbScan(c15,dir,live){
 function sbText(dir,live,aD,c15){
   const sb=silverBullet(), scan=sbScan(c15,dir,live);
   let t=`🥈 <b>SILVER BULLET ${dir.toUpperCase()}</b>\n🕐 ${sb.name} ${sb.aktif?"✅ window tengah buka":"⏳ window belum buka"}\nHarga: $${fmt(live)} • Bias Daily: ${aD.bias}\n\n`;
-  if(!scan) return t+`❌ Tak ada FVG 15m ${dir==="long"?"bullish":"bearish"} terbaru (10 candle terakhir). Belum ada setup, tunggu sweep + displacement dulu.`;
+  if(!scan) return t+`❌ Tak ada FVG 15m ${dir==="long"?"bullish":"bearish"} yang cukup saiz dalam 10 candle terakhir. FVG kecil bawah $1 diabaikan. Belum ada setup, tunggu sweep + displacement dulu.`;
   const {f}=scan;
-  t+=`${scan.displacement?"✅":"❌"} Displacement lahirkan FVG\n✅ FVG 15m: $${fmt(f.lo)} - $${fmt(f.hi)} (CE $${fmt((f.lo+f.hi)/2)})\n${scan.inZone?"✅ Harga dah dalam FVG, ni zon entry Silver Bullet.":"⏳ Harga jauh $"+fmt(scan.jarak)+" dari FVG, tunggu harga retrace masuk FVG."}\n`;
+  t+=`${scan.displacement?"✅":"❌"} Displacement lahirkan FVG\n✅ FVG 15m: $${fmt(f.lo)} - $${fmt(f.hi)} (lebar $${fmt(f.hi-f.lo)}, CE $${fmt((f.lo+f.hi)/2)})\n${scan.inZone?"✅ Harga dah dalam FVG, ni zon entry Silver Bullet.":"⏳ Harga jauh $"+fmt(scan.jarak)+" dari FVG, tunggu harga retrace masuk FVG."}\n`;
   t+=sb.aktif&&scan.displacement?"\n🟢 Setup Silver Bullet hidup dalam window dia. Entry kat FVG/CE, SL belakang swing sweep, target liquidity sebelah sana, BE bila 1:1.":"\n🔴 Setup belum lengkap, jangan paksa entry luar window.";
   return t;
 }
