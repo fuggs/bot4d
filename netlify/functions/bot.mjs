@@ -144,11 +144,38 @@ async function getAll() {
   return { live, a4: analyze(c4), a1: analyze(c1), c15 };
 }
 
+// Logic masa: killzone + cycle 90m (Accumulation / Manipulation / Distribution)
+function timeInfo() {
+  const now = new Date();
+  const ny = new Date(now.toLocaleString("en-US", { timeZone: "America/New_York" }));
+  const my = now.toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" });
+  const mins = ny.getHours() * 60 + ny.getMinutes();
+  const hh = String(ny.getHours()).padStart(2, "0");
+  const mm = String(ny.getMinutes()).padStart(2, "0");
+  let kz = "Luar killzone, plan kurang berkualiti ⚠️";
+  if (mins >= 120 && mins < 300) kz = "London Open";
+  else if (mins >= 420 && mins < 600) kz = "New York Open";
+  else if (mins >= 600 && mins < 720) kz = "London Close";
+  else if (mins >= 780 && mins < 960) kz = "PM Session";
+  else if (mins >= 1200) kz = "Asia";
+  const into90 = mins % 90;
+  const into60 = mins % 60;
+  const fasa = into90 < 30
+    ? "Accumulation, tunggu manipulation dulu, jangan entry awal"
+    : into90 < 60
+    ? "Manipulation, jangan kejar harga, tunggu reversal"
+    : "Distribution, masa ikut arah sebenar";
+  return `⏰ NY ${hh}:${mm} | MY ${my} | ${kz}\n` +
+    `🔄 Cycle 90m minit ke-${into90}: ${fasa}\n` +
+    `🔄 Cycle 60m minit ke-${into60}\n`;
+}
+
 function header(live, a4, a1) {
   const sama = a4.bias === a1.bias;
   return `🗺️ <b>PLAN EMAS (XAU)</b> - Harga live: $${fmt(live)}\n\n` +
     `🧭 Bias 1H: <b>${a1.bias}</b> ${a1.bias === "BULLISH" ? "📈" : "📉"} • Zon: ${a1.zone} • ATR14: $${fmt(a1.atr)}\n` +
-    `🕓 Bias 4H: <b>${a4.bias}</b> ${sama ? "✅ sehaluan dengan 1H" : "⚠️ lawan 1H, hati-hati"}\n`;
+    `🕓 Bias 4H: <b>${a4.bias}</b> ${sama ? "✅ sehaluan dengan 1H" : "⚠️ lawan 1H, hati-hati"}\n` +
+    timeInfo();
 }
 
 function planText(dir, live, a4, a1, c15) {
@@ -210,7 +237,7 @@ async function handle(text, chatId) {
   }
   if (cmd === "/harga") {
     const p = await getGoldPrice();
-    return `💰 Harga emas semasa: <b>$${fmt(p)}</b>`;
+    return `💰 Harga emas semasa: <b>$${fmt(p)}</b>\n` + timeInfo();
   }
   if (["/ict", "/plan", "/long", "/short"].includes(cmd)) {
     const { live, a4, a1, c15 } = await getAll();
