@@ -101,12 +101,27 @@ function getZone(dir,live,a1){
   if(zhi-zlo<minW){ const mid=(zlo+zhi)/2; zlo=mid-minW/2; zhi=mid+minW/2; zlabel+=" (dilebarkan)"; }
   return {zlo,zhi,zlabel};
 }
-function planText(dir,live,aD,a4,a1,c15){
-  const long=dir==="long";
-  const {zlo,zhi,zlabel}=getZone(dir,live,a1);
+function planCalc(dir,live,a1){
+  const long=dir==="long", {zlo,zhi,zlabel}=getZone(dir,live,a1);
   const inZone=live>=zlo&&live<=zhi, ref=inZone?live:(long?zhi:zlo);
   let sl=long?zlo-a1.atr*0.25:zhi+a1.atr*0.25; if(Math.abs(ref-sl)<a1.atr*0.75) sl=long?ref-a1.atr*0.75:ref+a1.atr*0.75;
-  const risk=Math.abs(ref-sl);
+  return {zlo,zhi,zlabel,inZone,ref,sl,risk:Math.abs(ref-sl)};
+}
+function lotText(modal,risikoPersen,live,a1){
+  const dir=a1.bias==="BULLISH"?"long":"short";
+  const {ref,sl,risk}=planCalc(dir,live,a1);
+  const riskUsd=modal*risikoPersen/100;
+  const lot=riskUsd/(risk*100);
+  const lotR=Math.floor(lot*100)/100;
+  let t=`🧮 <b>KIRAAN LOT ${dir.toUpperCase()}</b>\nModal: $${fmt(modal)} • Risiko: ${risikoPersen}% = $${fmt(riskUsd)}\nEntry rujukan: $${fmt(ref)} • SL: $${fmt(sl)} • Jarak SL: $${fmt(risk)}\n\n`;
+  if(lotR<0.01) return t+`🚫 Lot kiraan ${lot.toFixed(4)}, bawah minimum 0.01. Modal tak cukup untuk risiko ${risikoPersen}% dengan SL sejauh ni. Naikkan modal, naikkan risiko, atau skip trade ni. Jangan paksa 0.01, risiko sebenar jadi $${fmt(0.01*risk*100)} (${(0.01*risk*100/modal*100).toFixed(1)}% modal).`;
+  const l40=Math.floor(lotR*0.4*100)/100, l30=Math.floor(lotR*0.3*100)/100;
+  t+=`✅ <b>Lot total: ${lotR.toFixed(2)}</b>\nKalau kena SL, rugi lebih kurang $${fmt(lotR*risk*100)}.\n\n🔫 Pecahan Shotgun:\n• Lapis 1 (40%): ${l40.toFixed(2)} lot\n• Lapis 2 (30%): ${l30.toFixed(2)} lot\n• Lapis 3 (30%): ${(lotR-l40-l30).toFixed(2)} lot\n\n⚠️ Kiraan ikut entry rujukan plan semasa. Kalau entry sebenar lain, jarak SL berubah, kira semula.`;
+  return t;
+}
+function planText(dir,live,aD,a4,a1,c15){
+  const long=dir==="long";
+  const {zlo,zhi,zlabel,inZone,ref,sl,risk}=planCalc(dir,live,a1);
   const cands=long?[...a1.hi.map(x=>({p:x.p,label:"BSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeHigh,label:"range high"}]:[...a1.lo.map(x=>({p:x.p,label:"SSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeLow,label:"range low"}];
   const tps=pickTps(cands,ref,risk,dir), rr2=Math.abs(tps[1].p-ref)/risk;
   const lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
@@ -136,7 +151,7 @@ function planText(dir,live,aD,a4,a1,c15){
   const layers=long?[[zhi,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zlo,"30% hujung zon"]]:[[zlo,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zhi,"30% hujung zon"]];
   t+=`\n🔫 <b>Entry Shotgun (tabur 3 lapis, SL sama):</b>\n`;
   layers.forEach(x=>{ t+=`• $${fmt(x[0])} - ${x[1]}\n`; });
-  t+=`Risiko total tetap sama, bahagi lot ikut peratus tu. Kalau harga sentuh tepi zon je, kau dah dapat 40% posisi.\n`;
+  t+=`Risiko total tetap sama, bahagi lot ikut peratus tu. Kira lot: /lot modal risiko, contoh /lot 1000 1\n`;
   const s=long?1:-1, p1=ref+s*risk, p2=ref+s*risk*2;
   t+=`\n🛡️ <b>Pengurusan trade (BE):</b>\n• Harga sampai $${fmt(p1)} (profit 1:1), alih SL ke entry $${fmt(ref)}, jadi BE\n• Harga sampai $${fmt(p2)} (profit 1:2), alih SL ke $${fmt(p1)}, lock profit 1:1\n• TP biar jalan, jangan tutup awal sebab takut\n`;
   t+=`\n⚠️ Bukan nasihat kewangan. Guna risiko sendiri.`;
@@ -166,11 +181,18 @@ async function checkAlert(forceChatId){
   await send(ENV.CHAT_ID, `🚨 <b>HARGA MASUK ZON ${dir.toUpperCase()}</b> (${kz.name})\n\n`+planText(dir,live,aD,a4,a1,c15));
 }
 async function handle(text,chatId){
-  const cmd=text.trim().toLowerCase().split("@")[0].split(" ")[0];
+  const parts=text.trim().toLowerCase().split(/\s+/);
+  const cmd=parts[0].split("@")[0];
   if(cmd==="/id") return "🆔 Chat ID kau: <b>"+chatId+"</b>";
   if(cmd==="/alert") return checkAlert(chatId);
-  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
+  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/lot 1000 1 - Kira lot, modal $1000 risiko 1%\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
   if(cmd==="/harga"){ const p=await getGoldPrice(); return `💰 Harga XAU/USD semasa: <b>$${fmt(p)}</b>`; }
+  if(cmd==="/lot"){
+    const modal=parseFloat(parts[1]), risiko=parseFloat(parts[2]);
+    if(!modal||!risiko) return `🧮 Cara guna: /lot modal risiko\nContoh: /lot 1000 1\nMaksudnya modal $1000, risiko 1% = $10.`;
+    const {live,a1}=await getAll();
+    return lotText(modal,risiko,live,a1);
+  }
   if(["/ict","/plan","/long","/short","/sb"].includes(cmd)){
     const {live,aD,a4,a1,c15}=await getAll();
     if(cmd==="/sb") return sbText(a1.bias==="BULLISH"?"long":"short",live,aD,c15);
