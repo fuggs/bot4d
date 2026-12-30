@@ -49,20 +49,33 @@ async function getSpread(){
   return null;
 }
 let newsCache={t:0,list:null};
+function normNews(arr){
+  return arr.map(x=>{
+    const cur=(x.country||x.currency||"").toUpperCase();
+    const imp=String(x.impact||"").toLowerCase();
+    let time=0;
+    if(x.timestamp) time=+x.timestamp>1e12?+x.timestamp:+x.timestamp*1000;
+    else if(x.date) time=Date.parse(x.date);
+    else if(x.time) time=Date.parse(x.time);
+    else if(x.datetime) time=Date.parse(x.datetime);
+    return {title:x.title||x.event||x.name||"News",cur,imp,time,forecast:x.forecast||"",previous:x.previous||""};
+  }).filter(x=>x.cur==="USD"&&(x.imp==="high"||x.imp==="3")&&x.time).sort((a,b)=>a.time-b.time);
+}
 async function getNews(){
   if(Date.now()-newsCache.t<30*60000&&newsCache.list) return newsCache.list;
-  const urls=["https://nfs.faireconomy.media/ff_calendar_thisweek.json","https://nfs.faireconomy.media/ff_calendar_nextweek.json"];
-  let all=[];
+  const urls=["https://pipatlas.com/api/calendar","https://nfs.faireconomy.media/ff_calendar_thisweek.json","https://nfs.faireconomy.media/ff_calendar_nextweek.json"];
   for(const u of urls){
     try{
       const d=await jget(u,8000);
-      if(Array.isArray(d)) all=all.concat(d);
+      const arr=Array.isArray(d)?d:(d.events||d.data||d.calendar||[]);
+      if(Array.isArray(arr)&&arr.length){
+        const list=normNews(arr);
+        newsCache={t:Date.now(),list};
+        return list;
+      }
     }catch(e){}
   }
-  if(!all.length) return null;
-  const list=all.filter(x=>x.country==="USD"&&x.impact==="High").map(x=>({title:x.title,time:Date.parse(x.date),forecast:x.forecast||"",previous:x.previous||""})).filter(x=>x.time).sort((a,b)=>a.time-b.time);
-  newsCache={t:Date.now(),list};
-  return list;
+  return null;
 }
 function newsStatus(list){
   if(!list) return {unknown:true,block:false,dekat:null,next:null};
@@ -73,9 +86,9 @@ function newsStatus(list){
 }
 function jamMYT(t){ const d=new Date(t+8*3600*1000); return d.toISOString().slice(5,10)+" "+d.toISOString().slice(11,16); }
 function newsText(list){
-  if(!list) return `📰 <b>NEWS USD IMPACT TINGGI (ForexFactory)</b>\n⚠️ Bot tak dapat tarik kalendar ForexFactory sekarang. Dia tak tahu ada news ke tak, jadi jangan anggap selamat. Semak forexfactory.com manual sebelum entry, terutama 8.30 malam.`;
+  if(!list) return `📰 <b>NEWS USD IMPACT TINGGI</b>\n⚠️ Bot tak dapat tarik kalendar sekarang. Dia tak tahu ada news ke tak, jadi jangan anggap selamat. Semak forexfactory.com manual sebelum entry, terutama 8.30 malam.`;
   const st=newsStatus(list), now=Date.now();
-  let t=`📰 <b>NEWS USD IMPACT TINGGI (ForexFactory)</b>\n`;
+  let t=`📰 <b>NEWS USD IMPACT TINGGI</b>\n`;
   if(st.block) t+=`🚫 <b>SEKARANG ZON NEWS</b>: ${st.dekat.title} (${jamMYT(st.dekat.time)} MYT). Jangan entry, tunggu 30 minit lepas news.\n\n`;
   else t+=`✅ Sekarang bukan zon news, selamat dari segi news.\n\n`;
   const akan=list.filter(x=>x.time>now-3600000).slice(0,6);
@@ -284,7 +297,7 @@ async function handle(text,chatId){
   if(cmd==="/id") return "🆔 Chat ID kau: <b>"+chatId+"</b>";
   if(cmd==="/alert") return checkAlert(chatId);
   if(cmd==="/news") return newsText(await getNews());
-  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/news - News USD impact tinggi ForexFactory\n/lot 1000 1 - Kira lot, modal $1000 risiko 1%\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
+  if(cmd==="/start"||cmd==="/menu") return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga XAU/USD semasa\n/ict - Scan ICT (Daily + 4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/sb - Scan Silver Bullet\n/news - News USD impact tinggi\n/lot 1000 1 - Kira lot, modal $1000 risiko 1%\n/alert - Status alert automatik\n/id - Tengok chat ID kau`;
   if(cmd==="/harga"){ const [p,spread]=await Promise.all([getGoldPrice(),getSpread()]); return `💰 Harga XAU/USD semasa: <b>$${fmt(p)}</b>${spread!==null?"\n💱 Spread: $"+fmt(spread)+(spread>0.8?" 🚫 mengarut":" ✅ normal"):"\n💱 Spread tak dapat baca, semak kat MT5"}`; }
   if(cmd==="/lot"){
     const modal=parseFloat(parts[1]), risiko=parseFloat(parts[2]);
