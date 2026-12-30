@@ -70,8 +70,8 @@ function header(live,aD,a4,a1){
 }
 function getZone(dir,live,a1){
   const long=dir==="long"; let zlo,zhi,zlabel;
-  if(long){ const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<a1.eq+a1.atr).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H";} else{zlo=a1.rangeLow;zhi=a1.rangeLow+(a1.rangeHigh-a1.rangeLow)*0.382;zlabel="Deep discount (dekat swing low)";} }
-  else{ const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>a1.eq-a1.atr).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H";} else{zlo=a1.eq;zhi=a1.rangeHigh;zlabel="Premium (dekat swing high)";} }
+  if(long){ const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H (discount)";} else{zlo=a1.rangeLow;zhi=a1.rangeLow+(a1.rangeHigh-a1.rangeLow)*0.382;zlabel="Deep discount (dekat swing low)";} }
+  else{ const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H (premium)";} else{zlo=a1.eq;zhi=a1.rangeHigh;zlabel="Premium (dekat swing high)";} }
   const minW=a1.atr*0.5;
   if(zhi-zlo<minW){ const mid=(zlo+zhi)/2; zlo=mid-minW/2; zhi=mid+minW/2; zlabel+=" (dilebarkan)"; }
   return {zlo,zhi,zlabel};
@@ -87,8 +87,10 @@ function planText(dir,live,aD,a4,a1,c15){
   const lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH");
   const lokasiSalah=(!long&&live<a1.eq)||(long&&live>a1.eq);
+  const jarakZon=live<zlo?zlo-live:live>zhi?live-zhi:0;
   let t=header(live,aD,a4,a1)+"\n";
   t+=inZone?`✅ Harga dah dalam zon entry. RR dikira dari harga live $${fmt(live)}.\n`:`⏳ Harga belum sampai zon. RR dikira dari tepi zon $${fmt(ref)}, tunggu harga ${long?"turun":"naik"} ke zon dulu.\n`;
+  if(jarakZon>a1.atr*2) t+=`🚫 Zon jauh sangat, $${fmt(jarakZon)} dari harga (${(jarakZon/a1.atr).toFixed(1)}x ATR). Plan ni tak praktikal buat masa ni, RR nampak cantik sebab entry jauh. Scan semula bila harga dah dekat.\n`;
   if(lawanD) t+=`🚫 Plan ni lawan Bias Daily, ni counter-trend. ICT kata ikut Daily, skip atau kecilkan lot sangat-sangat.\n`;
   else if(lawan) t+=`⚠️ Plan ni lawan bias 1H semasa, tapi sehaluan Daily. Tunggu confirmation 15m.\n`;
   else t+=`✅ Plan sehaluan Daily, 4H, 1H. Ni setup paling bersih.\n`;
@@ -98,6 +100,8 @@ function planText(dir,live,aD,a4,a1,c15){
   t+=confirm15(c15,dir)+"\n\n";
   t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
   tps.forEach((x,i)=>{ t+=`${i+3}️⃣ TP${i+1}: $${fmt(x.p)} (${x.label} • ${sgn(x.p-ref)} • RR 1:${(Math.abs(x.p-ref)/risk).toFixed(1)})\n`; });
+  const s=long?1:-1, p1=ref+s*risk, p2=ref+s*risk*2;
+  t+=`\n🛡️ <b>Pengurusan trade (BE):</b>\n• Harga sampai $${fmt(p1)} (profit 1:1), alih SL ke entry $${fmt(ref)}, jadi BE\n• Harga sampai $${fmt(p2)} (profit 1:2), alih SL ke $${fmt(p1)}, lock profit 1:1\n• TP biar jalan, jangan tutup awal sebab takut\n`;
   t+=`\n⚖️ Jarak dalam USD/oz. SL minimum 0.75x ATR supaya RR tak menipu.\n\n⚠️ Bukan nasihat kewangan. Guna risiko sendiri.`;
   return t;
 }
