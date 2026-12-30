@@ -200,10 +200,13 @@ function planText(dir, live, a4, a1, c15) {
   return t;
 }
 
-async function handle(text) {
-  const cmd = text.trim().toLowerCase().split("@")[0];
+async function handle(text, chatId) {
+  const cmd = text.trim().toLowerCase().split("@")[0].split(" ")[0];
+  if (cmd === "/id") {
+    return "🆔 Chat ID kau: <b>" + chatId + "</b>";
+  }
   if (cmd === "/start" || cmd === "/menu") {
-    return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga emas semasa\n/ict - Scan ICT (4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja`;
+    return `🤖 <b>ICTtraderX_bot</b>\n\n/harga - Harga emas semasa\n/ict - Scan ICT (4H + 1H + 15m)\n/plan - Pelan auto ikut bias 1H\n/long - Pelan LONG saja\n/short - Pelan SHORT saja\n/id - Tengok chat ID kau`;
   }
   if (cmd === "/harga") {
     const p = await getGoldPrice();
@@ -231,7 +234,7 @@ export const handler = async (event) => {
     if (update.update_id && isDup(update.update_id)) return { statusCode: 200, body: "dup" };
     const msg = update.message || update.edited_message;
     if (!msg || !msg.text) return { statusCode: 200, body: "no msg" };
-    const reply = await handle(msg.text);
+    const reply = await handle(msg.text, msg.chat.id);
     await send(msg.chat.id, reply);
     return { statusCode: 200, body: "ok" };
   } catch (e) {
