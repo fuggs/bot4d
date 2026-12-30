@@ -64,6 +64,39 @@ function confirm15(c,dir){
   if(dir==="short"){ const sw=a.lo[a.lo.length-1]; if(sw&&last.c<sw.p) return "✅ 15m dah pecah bawah swing low, confirmation short ada."; if(last.c<last.o&&body>a.atr*0.7) return "✅ 15m ada candle bearish besar (displacement)."; return "⏳ 15m belum ada confirmation short, tunggu pecah bawah swing low 15m."; }
   const sw=a.hi[a.hi.length-1]; if(sw&&last.c>sw.p) return "✅ 15m dah pecah atas swing high, confirmation long ada."; if(last.c>last.o&&body>a.atr*0.7) return "✅ 15m ada candle bullish besar (displacement)."; return "⏳ 15m belum ada confirmation long, tunggu pecah atas swing high 15m.";
 }
+function sweep15(c){
+  const a=analyze(c), recent=c.slice(-8);
+  const swHi=a.hi.filter(x=>x.i<c.length-8).pop(), swLo=a.lo.filter(x=>x.i<c.length-8).pop();
+  let out=[];
+  if(swHi&&recent.some(x=>x.h>swHi.p&&x.c<swHi.p)) out.push(`🧹 Sweep BSL: 15m cucuk atas $${fmt(swHi.p)} lepas tu tutup balik bawah, liquidity atas dah kena sapu.`);
+  if(swLo&&recent.some(x=>x.l<swLo.p&&x.c>swLo.p)) out.push(`🧹 Sweep SSL: 15m cucuk bawah $${fmt(swLo.p)} lepas tu tutup balik atas, liquidity bawah dah kena sapu.`);
+  return out.length?out.join("\n"):"🧹 Belum ada liquidity sweep 15m terbaru.";
+}
+function orderBlock(c1,dir){
+  const a=analyze(c1);
+  for(let i=c1.length-2;i>Math.max(0,c1.length-40);i--){
+    const x=c1[i], next=c1[i+1], body=Math.abs(next.c-next.o);
+    if(body<a.atr*0.7) continue;
+    if(dir==="long"&&x.c<x.o&&next.c>next.o) return {lo:x.l,hi:x.h};
+    if(dir==="short"&&x.c>x.o&&next.c<next.o) return {lo:x.l,hi:x.h};
+  }
+  return null;
+}
+function oteZone(dir,a1){
+  const r=a1.rangeHigh-a1.rangeLow;
+  return dir==="long"?{lo:a1.rangeHigh-0.79*r,hi:a1.rangeHigh-0.62*r}:{lo:a1.rangeLow+0.62*r,hi:a1.rangeLow+0.79*r};
+}
+function extrasText(dir,live,cD,c1,c15,a1){
+  const pd=cD[cD.length-2];
+  const ote=oteZone(dir,a1), ob=orderBlock(c1,dir);
+  const inOte=live>=ote.lo&&live<=ote.hi;
+  let t=`\n🔎 <b>Level ICT:</b>\n`;
+  if(pd) t+=`• PDH $${fmt(pd.h)} ${live>pd.h?"(harga dah atas, BSL semalam pecah)":""} • PDL $${fmt(pd.l)} ${live<pd.l?"(harga dah bawah, SSL semalam pecah)":""}\n`;
+  t+=`• OTE ${dir.toUpperCase()} (fib 62-79%): $${fmt(ote.lo)} - $${fmt(ote.hi)} ${inOte?"✅ harga dalam OTE":""}\n`;
+  t+=ob?`• Order Block 1H ${dir==="long"?"bullish":"bearish"}: $${fmt(ob.lo)} - $${fmt(ob.hi)} ${live>=ob.lo&&live<=ob.hi?"✅ harga dalam OB":""}\n`:`• Order Block 1H: tak jumpa yang jelas\n`;
+  t+=sweep15(c15)+"\n";
+  return t;
+}
 function sbScan(c15,dir,live){
   const a=analyze(c15), type=dir==="long"?"bull":"bear";
   const minW=Math.max(1,a.atr*0.15);
@@ -88,7 +121,7 @@ function pickTps(cands,entry,risk,dir){
   let mult=1; while(out.length<3){ const p=dir==="long"?entry+risk*mult:entry-risk*mult, last=out[out.length-1]; if(!last||(dir==="long"?p>last.p+eps:p<last.p-eps)) out.push({p,label:"unjuran RR"}); mult++; if(mult>20) break; }
   return out;
 }
-async function getAll(){ const [live,cD,c4,c1,c15]=await Promise.all([getGoldPrice(),getCandles("1d"),getCandles("4h"),getCandles("1h"),getCandles("15m")]); return {live,aD:analyze(cD),a4:analyze(c4),a1:analyze(c1),c15}; }
+async function getAll(){ const [live,cD,c4,c1,c15]=await Promise.all([getGoldPrice(),getCandles("1d"),getCandles("4h"),getCandles("1h"),getCandles("15m")]); return {live,cD,c4,c1,c15,aD:analyze(cD),a4:analyze(c4),a1:analyze(c1)}; }
 function header(live,aD,a4,a1){
   const kz=killzone(), sb=silverBullet();
   return `🗺️ <b>PLAN EMAS (XAU/USD)</b> - Harga live: $${fmt(live)}\n🕐 Session: ${kz.name} ${kz.aktif?"✅ masa entry ICT":"⏳ bukan masa entry, tunggu Killzone"}\n🥈 Silver Bullet: ${sb.aktif?"✅ "+sb.name:"⏳ "+sb.name}\n\n📅 Bias Daily: <b>${aD.bias}</b> ${aD.bias==="BULLISH"?"📈":"📉"}\n🕓 Bias 4H: <b>${a4.bias}</b> ${a4.bias===aD.bias?"✅ sehaluan Daily":"⚠️ lawan Daily"}\n🧭 Bias 1H: <b>${a1.bias}</b> ${a1.bias==="BULLISH"?"📈":"📉"} • Zon: ${a1.zone} • ATR14: $${fmt(a1.atr)}\n`;
@@ -112,17 +145,21 @@ function lotText(modal,risikoPersen,live,a1){
   const {ref,sl,risk}=planCalc(dir,live,a1);
   const riskUsd=modal*risikoPersen/100;
   const lot=riskUsd/(risk*100);
-  const lotR=Math.floor(lot*100)/100;
+  let lotR=Math.floor(lot*100)/100, nota="";
+  if(lotR<0.01&&lot>=0.009){ lotR=0.01; nota=`\nℹ️ Lot tepat ${lot.toFixed(4)}, dibundarkan ke minimum 0.01. Risiko sebenar $${fmt(0.01*risk*100)} (${(0.01*risk*100/modal*100).toFixed(2)}% modal), lebih sikit je dari target.`; }
   let t=`🧮 <b>KIRAAN LOT ${dir.toUpperCase()}</b>\nModal: $${fmt(modal)} • Risiko: ${risikoPersen}% = $${fmt(riskUsd)}\nEntry rujukan: $${fmt(ref)} • SL: $${fmt(sl)} • Jarak SL: $${fmt(risk)}\n\n`;
   if(lotR<0.01) return t+`🚫 Lot kiraan ${lot.toFixed(4)}, bawah minimum 0.01. Modal tak cukup untuk risiko ${risikoPersen}% dengan SL sejauh ni. Naikkan modal, naikkan risiko, atau skip trade ni. Jangan paksa 0.01, risiko sebenar jadi $${fmt(0.01*risk*100)} (${(0.01*risk*100/modal*100).toFixed(1)}% modal).`;
-  const l40=Math.floor(lotR*0.4*100)/100, l30=Math.floor(lotR*0.3*100)/100;
-  t+=`✅ <b>Lot total: ${lotR.toFixed(2)}</b>\nKalau kena SL, rugi lebih kurang $${fmt(lotR*risk*100)}.\n\n🔫 Pecahan Shotgun:\n• Lapis 1 (40%): ${l40.toFixed(2)} lot\n• Lapis 2 (30%): ${l30.toFixed(2)} lot\n• Lapis 3 (30%): ${(lotR-l40-l30).toFixed(2)} lot\n\n⚠️ Kiraan ikut entry rujukan plan semasa. Kalau entry sebenar lain, jarak SL berubah, kira semula.`;
+  t+=`✅ <b>Lot total: ${lotR.toFixed(2)}</b>${nota}\nKalau kena SL, rugi lebih kurang $${fmt(lotR*risk*100)}.\n\n`;
+  if(lotR<0.03) t+=`🔫 Shotgun tak boleh pecah, lot bawah 0.03. Masuk sekali gus ${lotR.toFixed(2)} lot kat tepi zon $${fmt(ref)}. Shotgun 3 lapis baru jalan bila lot total 0.03 ke atas.\n`;
+  else{ const l40=Math.max(0.01,Math.floor(lotR*0.4*100)/100), l30=Math.max(0.01,Math.floor(lotR*0.3*100)/100); t+=`🔫 Pecahan Shotgun:\n• Lapis 1 (40%): ${l40.toFixed(2)} lot\n• Lapis 2 (30%): ${l30.toFixed(2)} lot\n• Lapis 3 (30%): ${(lotR-l40-l30).toFixed(2)} lot\n`; }
+  t+=`\n⚠️ Kiraan ikut entry rujukan plan semasa. Kalau entry sebenar lain, jarak SL berubah, kira semula.`;
   return t;
 }
-function planText(dir,live,aD,a4,a1,c15){
+function planText(dir,live,aD,a4,a1,c15,cD,c1){
   const long=dir==="long";
   const {zlo,zhi,zlabel,inZone,ref,sl,risk}=planCalc(dir,live,a1);
-  const cands=long?[...a1.hi.map(x=>({p:x.p,label:"BSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeHigh,label:"range high"}]:[...a1.lo.map(x=>({p:x.p,label:"SSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeLow,label:"range low"}];
+  const pd=cD?cD[cD.length-2]:null;
+  const cands=long?[...a1.hi.map(x=>({p:x.p,label:"BSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeHigh,label:"range high"},...(pd?[{p:pd.h,label:"PDH"}]:[])]:[...a1.lo.map(x=>({p:x.p,label:"SSL"})),{p:a1.eq,label:"equilibrium"},{p:a1.rangeLow,label:"range low"},...(pd?[{p:pd.l,label:"PDL"}]:[])];
   const tps=pickTps(cands,ref,risk,dir), rr2=Math.abs(tps[1].p-ref)/risk;
   const lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH");
@@ -144,8 +181,9 @@ function planText(dir,live,aD,a4,a1,c15){
   t+=`🏆 <b>Skor setup ${dir.toUpperCase()}: ${skor}/6</b>\n`;
   checks.forEach(x=>{ t+=`${x[1]?"✅":"❌"} ${x[0]}\n`; });
   t+=`<b>Verdict: ${verdict}</b>\n`;
-  t+=conf+"\n\n";
-  t+=`📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)}${inZone?", harga dah dalam zon":", harga belum sampai zon"})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
+  t+=conf+"\n";
+  if(cD&&c1) t+=extrasText(dir,live,cD,c1,c15,a1);
+  t+=`\n📝 <b>Pelan ${long?"LONG 🟢":"SHORT 🔴"}:</b>\n1️⃣ Entry zon (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)} (rujukan $${fmt(ref)}${inZone?", harga dah dalam zon":", harga belum sampai zon"})\n2️⃣ Stop loss: $${fmt(sl)} (jarak ${sgn(sl-ref)})\n`;
   tps.forEach((x,i)=>{ t+=`${i+3}️⃣ TP${i+1}: $${fmt(x.p)} (${x.label} • ${sgn(x.p-ref)} • RR 1:${(Math.abs(x.p-ref)/risk).toFixed(1)})\n`; });
   const mid=(zlo+zhi)/2;
   const layers=long?[[zhi,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zlo,"30% hujung zon"]]:[[zlo,"40% tepi zon"],[mid,"30% tengah zon (CE)"],[zhi,"30% hujung zon"]];
@@ -160,7 +198,7 @@ function planText(dir,live,aD,a4,a1,c15){
 async function checkAlert(forceChatId){
   const kz=killzone();
   if(!forceChatId && !kz.aktif) return;
-  const {live,aD,a4,a1,c15}=await getAll();
+  const {live,aD,a4,a1,c15,cD,c1}=await getAll();
   const dir=a1.bias==="BULLISH"?"long":"short";
   const {zlo,zhi,zlabel}=getZone(dir,live,a1);
   const inZone=live>=zlo&&live<=zhi;
@@ -178,7 +216,7 @@ async function checkAlert(forceChatId){
   const key=dir+"-"+Math.round(zlo)+"-"+Math.round(zhi)+"-"+new Date().toISOString().slice(0,13);
   if(key===lastAlertKey) return;
   lastAlertKey=key;
-  await send(ENV.CHAT_ID, `🚨 <b>HARGA MASUK ZON ${dir.toUpperCase()}</b> (${kz.name})\n\n`+planText(dir,live,aD,a4,a1,c15));
+  await send(ENV.CHAT_ID, `🚨 <b>HARGA MASUK ZON ${dir.toUpperCase()}</b> (${kz.name})\n\n`+planText(dir,live,aD,a4,a1,c15,cD,c1));
 }
 async function handle(text,chatId){
   const parts=text.trim().toLowerCase().split(/\s+/);
@@ -194,11 +232,12 @@ async function handle(text,chatId){
     return lotText(modal,risiko,live,a1);
   }
   if(["/ict","/plan","/long","/short","/sb"].includes(cmd)){
-    const {live,aD,a4,a1,c15}=await getAll();
-    if(cmd==="/sb") return sbText(a1.bias==="BULLISH"?"long":"short",live,aD,c15);
-    if(cmd==="/ict") return header(live,aD,a4,a1)+`\n📐 Range 1H: $${fmt(a1.rangeLow)} - $${fmt(a1.rangeHigh)}\n⚖️ Equilibrium: $${fmt(a1.eq)}\n📐 Range 4H: $${fmt(a4.rangeLow)} - $${fmt(a4.rangeHigh)}\n📐 Range Daily: $${fmt(aD.rangeLow)} - $${fmt(aD.rangeHigh)}\n\n`+confirm15(c15,a1.bias==="BULLISH"?"long":"short")+`\n\nTaip /plan untuk pelan ikut bias, atau /long /short asing-asing.`;
-    const dir=cmd==="/long"?"long":cmd==="/short"?"short":(a1.bias==="BULLISH"?"long":"short");
-    return planText(dir,live,aD,a4,a1,c15);
+    const {live,aD,a4,a1,c15,cD,c1}=await getAll();
+    const dirBias=a1.bias==="BULLISH"?"long":"short";
+    if(cmd==="/sb") return sbText(dirBias,live,aD,c15);
+    if(cmd==="/ict") return header(live,aD,a4,a1)+`\n📐 Range 1H: $${fmt(a1.rangeLow)} - $${fmt(a1.rangeHigh)}\n⚖️ Equilibrium: $${fmt(a1.eq)}\n📐 Range 4H: $${fmt(a4.rangeLow)} - $${fmt(a4.rangeHigh)}\n📐 Range Daily: $${fmt(aD.rangeLow)} - $${fmt(aD.rangeHigh)}\n`+extrasText(dirBias,live,cD,c1,c15,a1)+`\n`+confirm15(c15,dirBias)+`\n\nTaip /plan untuk pelan ikut bias, atau /long /short asing-asing.`;
+    const dir=cmd==="/long"?"long":cmd==="/short"?"short":dirBias;
+    return planText(dir,live,aD,a4,a1,c15,cD,c1);
   }
   return `Tak faham bro. Taip /start tengok menu.`;
 }
