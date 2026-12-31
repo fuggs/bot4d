@@ -89,14 +89,32 @@ function analyze(c){
   if(hi.length>=2) score+=hi[hi.length-1].p>hi[hi.length-2].p?1:-1;
   if(lo.length>=2) score+=lo[lo.length-1].p>lo[lo.length-2].p?1:-1;
   score+=price>eq?0.5:-0.5;
-  const bias=score>0?"BULLISH":"BEARISH", fvgs=[];
-  for(let i=2;i<c.length;i++){ if(c[i].l>c[i-2].h) fvgs.push({type:"bull",lo:c[i-2].h,hi:c[i].l,i}); if(c[i].h<c[i-2].l) fvgs.push({type:"bear",lo:c[i].h,hi:c[i-2].l,i}); }
-  return {price,rangeHigh,rangeLow,eq,bias,atr:atr(c),hi,lo,fvgs,zone:price>=eq?"PREMIUM ⬆️":"DISCOUNT ⬇️"};
+  // UPGRADE: bias boleh RANGE, tak paksa bullish/bearish
+  const bias=score>=1.5?"BULLISH":score<=-1.5?"BEARISH":"RANGE", fvgs=[];
+  for(let i=2;i<c.length;i++){
+    if(c[i].l>c[i-2].h){
+      // UPGRADE: buang FVG yang dah kena isi penuh
+      const filled=c.slice(i+1).some(x=>x.l<=c[i-2].h);
+      if(!filled) fvgs.push({type:"bull",lo:c[i-2].h,hi:c[i].l,i});
+    }
+    if(c[i].h<c[i-2].l){
+      const filled=c.slice(i+1).some(x=>x.h>=c[i-2].l);
+      if(!filled) fvgs.push({type:"bear",lo:c[i].h,hi:c[i-2].l,i});
+    }
+  }
+  return {price,rangeHigh,rangeLow,eq,bias,score,atr:atr(c),hi,lo,fvgs,zone:price>=eq?"PREMIUM ⬆️":"DISCOUNT ⬇️"};
+}
+function dirIkutBias(live,a1){
+  if(a1.bias==="BULLISH") return "long";
+  if(a1.bias==="BEARISH") return "short";
+  return live<a1.eq?"long":"short"; // RANGE: ikut lokasi
 }
 function confirm15(c,dir){
-  const a=analyze(c), last=c[c.length-1], body=Math.abs(last.c-last.o);
-  if(dir==="short"){ const sw=a.lo[a.lo.length-1]; if(sw&&last.c<sw.p) return "✅ 15m pecah bawah swing low."; if(last.c<last.o&&body>a.atr*0.7) return "✅ 15m displacement bearish."; return "⏳ 15m belum confirmation short."; }
-  const sw=a.hi[a.hi.length-1]; if(sw&&last.c>sw.p) return "✅ 15m pecah atas swing high."; if(last.c>last.o&&body>a.atr*0.7) return "✅ 15m displacement bullish."; return "⏳ 15m belum confirmation long.";
+  // UPGRADE: kena sweep + MSS, displacement sebatang tak cukup
+  const sm=sweepMss(c,dir);
+  if(sm.sweep&&sm.mss) return `✅ 15m sweep + MSS ${dir}.`;
+  if(sm.sweep) return `⏳ 15m dah sweep, tunggu MSS ${dir}.`;
+  return `⏳ 15m belum sweep, belum confirmation ${dir}.`;
 }
 function sweep15(c){
   const a=analyze(c), recent=c.slice(-8);
@@ -111,8 +129,14 @@ function orderBlock(c1,dir){
   for(let i=c1.length-2;i>Math.max(0,c1.length-40);i--){
     const x=c1[i], next=c1[i+1];
     if(Math.abs(next.c-next.o)<a.atr*0.7) continue;
-    if(dir==="long"&&x.c<x.o&&next.c>next.o) return {lo:x.l,hi:x.h};
-    if(dir==="short"&&x.c>x.o&&next.c<next.o) return {lo:x.l,hi:x.h};
+    if(dir==="long"&&x.c<x.o&&next.c>next.o){
+      if(c1.slice(i+2).some(y=>y.l<x.l)) continue; // OB dah tembus, buang
+      return {lo:x.l,hi:x.h};
+    }
+    if(dir==="short"&&x.c>x.o&&next.c<next.o){
+      if(c1.slice(i+2).some(y=>y.h>x.h)) continue;
+      return {lo:x.l,hi:x.h};
+    }
   }
   return null;
 }
@@ -191,20 +215,30 @@ function header(live,aD,a4,a1,spread,news){
 }
 function getZone(dir,live,a1){
   const long=dir==="long"; let zlo,zhi,zlabel;
-  if(long){ const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H";} else{zlo=a1.rangeLow;zhi=a1.rangeLow+(a1.rangeHigh-a1.rangeLow)*0.382;zlabel="Deep discount";} }
-  else{ const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0]; if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H";} else{zlo=a1.eq;zhi=a1.rangeHigh;zlabel="Premium";} }
+  if(long){
+    const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0];
+    if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H";}
+    else{ const ote=oteZone(dir,a1); zlo=ote.lo; zhi=ote.hi; zlabel="OTE discount"; } // UPGRADE: OTE sempit, bukan deep discount lebar
+  } else {
+    const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0];
+    if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H";}
+    else{ const ote=oteZone(dir,a1); zlo=ote.lo; zhi=ote.hi; zlabel="OTE premium"; }
+  }
   const minW=a1.atr*0.5;
   if(zhi-zlo<minW){ const mid=(zlo+zhi)/2; zlo=mid-minW/2; zhi=mid+minW/2; }
   return {zlo,zhi,zlabel};
 }
 function planCalc(dir,live,a1){
   const long=dir==="long", {zlo,zhi,zlabel}=getZone(dir,live,a1);
-  const inZone=live>=zlo&&live<=zhi, ref=inZone?live:(long?zhi:zlo);
-  let sl=long?zlo-a1.atr*0.25:zhi+a1.atr*0.25; if(Math.abs(ref-sl)<a1.atr*0.75) sl=long?ref-a1.atr*0.75:ref+a1.atr*0.75;
+  const inZone=live>=zlo&&live<=zhi;
+  // UPGRADE: ref harga tepi zon terdekat, bukan tepi jauh
+  const ref=inZone?live:(live<zlo?zlo:zhi);
+  let sl=long?zlo-a1.atr*0.25:zhi+a1.atr*0.25;
+  if(Math.abs(ref-sl)<a1.atr*0.75) sl=long?ref-a1.atr*0.75:ref+a1.atr*0.75;
   return {zlo,zhi,zlabel,inZone,ref,sl,risk:Math.abs(ref-sl)};
 }
 function lotText(modal,risiko,live,a1){
-  const dir=a1.bias==="BULLISH"?"long":"short", {ref,sl,risk}=planCalc(dir,live,a1);
+  const dir=dirIkutBias(live,a1), {ref,sl,risk}=planCalc(dir,live,a1);
   const riskUsd=modal*risiko/100, lot=riskUsd/(risk*100);
   let lotR=Math.floor(lot*100)/100;
   if(lotR<0.01&&lot>=0.009) lotR=0.01;
@@ -221,7 +255,8 @@ function planText(dir,live,aD,a4,a1,c15,cD,c1,spread,news){
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH"), lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
   const lokasiSalah=(!long&&live<a1.eq)||(long&&live>a1.eq), jarakZon=live<zlo?zlo-live:live>zhi?live-zhi:0;
   const conf=confirm15(c15,dir), kz=killzone(), st=newsStatus(news), spreadBad=spread!==null&&spread!==undefined&&spread>0.8;
-  const checks=[["Bias sehaluan",!lawanD&&!lawan&&a4.bias===aD.bias],["Killzone",kz.aktif],["Lokasi betul",!lokasiSalah],["Dekat zon",jarakZon<=a1.atr],["Confirmation 15m",conf.startsWith("✅")],["RR TP2 1:"+rr2.toFixed(1),rr2>=1.5],["Bebas news/spread",!st.unknown&&!st.block&&!spreadBad]];
+  // UPGRADE: RR lulus 1:2
+  const checks=[["Bias sehaluan",!lawanD&&!lawan&&a4.bias===aD.bias],["Killzone",kz.aktif],["Lokasi betul",!lokasiSalah],["Dekat zon",jarakZon<=a1.atr],["Confirmation 15m",conf.startsWith("✅")],["RR TP2 1:"+rr2.toFixed(1),rr2>=2],["Bebas news/spread",!st.unknown&&!st.block&&!spreadBad]];
   const skor=checks.filter(x=>x[1]).length;
   let t=header(live,aD,a4,a1,spread,news)+`\n🏆 <b>Skor ${dir.toUpperCase()}: ${skor}/7</b>\n`;
   checks.forEach(x=>t+=`${x[1]?"✅":"❌"} ${x[0]}\n`);
@@ -236,7 +271,7 @@ async function checkAlert(forceChatId){
   const kz=killzone(), sb=silverBullet();
   if(!forceChatId && !kz.aktif) return;
   const {live,aD,a4,a1,c15,c5,cD,c1,spread,news}=await getAll();
-  const dir=a1.bias==="BULLISH"?"long":"short", {zlo,zhi,zlabel}=getZone(dir,live,a1);
+  const dir=dirIkutBias(live,a1), {zlo,zhi,zlabel}=getZone(dir,live,a1);
   const inZone=live>=zlo&&live<=zhi, st=newsStatus(news);
   if(forceChatId) return `🔔 <b>Alert ${ENV.CHAT_ID?"hidup":"CHAT_ID belum masuk"}</b>\n🕐 ${kz.name}\n🥈 ${sb.name}${sb.aktif?(sb.macro?" • MACRO ✅":" • luar macro"):""}\nHarga $${fmt(live)} • ${dir.toUpperCase()} ${zlabel} $${fmt(zlo)} - $${fmt(zhi)} ${inZone?"✅ dalam zon":"⏳ luar zon"}`;
   if(!ENV.CHAT_ID) return;
@@ -265,7 +300,7 @@ async function handle(text,chatId){
   if(cmd==="/harga"){ const [p,spread]=await Promise.all([getGoldPrice(),getSpread()]); return `💰 XAU/USD: <b>$${fmt(p)}</b>${spread!==null?"\n💱 Spread: $"+fmt(spread):""}`; }
   if(cmd==="/lot"){ const modal=parseFloat(parts[1]), risiko=parseFloat(parts[2]); if(!modal||!risiko) return `🧮 /lot 1000 1`; const {live,a1}=await getAll(); return lotText(modal,risiko,live,a1); }
   if(["/ict","/plan","/long","/short","/sb"].includes(cmd)){
-    const {live,aD,a4,a1,c15,c5,cD,c1,spread,news}=await getAll(), dirBias=a1.bias==="BULLISH"?"long":"short";
+    const {live,aD,a4,a1,c15,c5,cD,c1,spread,news}=await getAll(), dirBias=dirIkutBias(live,a1);
     if(cmd==="/sb") return sbText(parts[1]==="long"||parts[1]==="short"?parts[1]:dirBias,live,aD,c5,news);
     if(cmd==="/ict") return header(live,aD,a4,a1,spread,news)+`📐 Range 1H $${fmt(a1.rangeLow)} - $${fmt(a1.rangeHigh)} • EQ $${fmt(a1.eq)}\n`+extrasText(dirBias,live,cD,c1,c15,a1)+confirm15(c15,dirBias);
     return planText(cmd==="/long"?"long":cmd==="/short"?"short":dirBias,live,aD,a4,a1,c15,cD,c1,spread,news);
