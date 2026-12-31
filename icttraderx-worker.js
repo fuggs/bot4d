@@ -89,11 +89,9 @@ function analyze(c){
   if(hi.length>=2) score+=hi[hi.length-1].p>hi[hi.length-2].p?1:-1;
   if(lo.length>=2) score+=lo[lo.length-1].p>lo[lo.length-2].p?1:-1;
   score+=price>eq?0.5:-0.5;
-  // UPGRADE: bias boleh RANGE, tak paksa bullish/bearish
   const bias=score>=1.5?"BULLISH":score<=-1.5?"BEARISH":"RANGE", fvgs=[];
   for(let i=2;i<c.length;i++){
     if(c[i].l>c[i-2].h){
-      // UPGRADE: buang FVG yang dah kena isi penuh
       const filled=c.slice(i+1).some(x=>x.l<=c[i-2].h);
       if(!filled) fvgs.push({type:"bull",lo:c[i-2].h,hi:c[i].l,i});
     }
@@ -107,10 +105,9 @@ function analyze(c){
 function dirIkutBias(live,a1){
   if(a1.bias==="BULLISH") return "long";
   if(a1.bias==="BEARISH") return "short";
-  return live<a1.eq?"long":"short"; // RANGE: ikut lokasi
+  return live<a1.eq?"long":"short";
 }
 function confirm15(c,dir){
-  // UPGRADE: kena sweep + MSS, displacement sebatang tak cukup
   const sm=sweepMss(c,dir);
   if(sm.sweep&&sm.mss) return `✅ 15m sweep + MSS ${dir}.`;
   if(sm.sweep) return `⏳ 15m dah sweep, tunggu MSS ${dir}.`;
@@ -130,7 +127,7 @@ function orderBlock(c1,dir){
     const x=c1[i], next=c1[i+1];
     if(Math.abs(next.c-next.o)<a.atr*0.7) continue;
     if(dir==="long"&&x.c<x.o&&next.c>next.o){
-      if(c1.slice(i+2).some(y=>y.l<x.l)) continue; // OB dah tembus, buang
+      if(c1.slice(i+2).some(y=>y.l<x.l)) continue;
       return {lo:x.l,hi:x.h};
     }
     if(dir==="short"&&x.c>x.o&&next.c<next.o){
@@ -218,7 +215,7 @@ function getZone(dir,live,a1){
   if(long){
     const f=a1.fvgs.filter(x=>x.type==="bull"&&x.hi<=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0];
     if(f&&live>f.lo-a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bull FVG 1H";}
-    else{ const ote=oteZone(dir,a1); zlo=ote.lo; zhi=ote.hi; zlabel="OTE discount"; } // UPGRADE: OTE sempit, bukan deep discount lebar
+    else{ const ote=oteZone(dir,a1); zlo=ote.lo; zhi=ote.hi; zlabel="OTE discount"; }
   } else {
     const f=a1.fvgs.filter(x=>x.type==="bear"&&x.lo>=a1.eq).sort((a,b)=>Math.abs((a.lo+a.hi)/2-live)-Math.abs((b.lo+b.hi)/2-live))[0];
     if(f&&live<f.hi+a1.atr){zlo=f.lo;zhi=f.hi;zlabel="Bear FVG 1H";}
@@ -231,7 +228,6 @@ function getZone(dir,live,a1){
 function planCalc(dir,live,a1){
   const long=dir==="long", {zlo,zhi,zlabel}=getZone(dir,live,a1);
   const inZone=live>=zlo&&live<=zhi;
-  // UPGRADE: ref harga tepi zon terdekat, bukan tepi jauh
   const ref=inZone?live:(live<zlo?zlo:zhi);
   let sl=long?zlo-a1.atr*0.25:zhi+a1.atr*0.25;
   if(Math.abs(ref-sl)<a1.atr*0.75) sl=long?ref-a1.atr*0.75:ref+a1.atr*0.75;
@@ -255,14 +251,17 @@ function planText(dir,live,aD,a4,a1,c15,cD,c1,spread,news){
   const lawanD=(long&&aD.bias==="BEARISH")||(!long&&aD.bias==="BULLISH"), lawan=(long&&a1.bias==="BEARISH")||(!long&&a1.bias==="BULLISH");
   const lokasiSalah=(!long&&live<a1.eq)||(long&&live>a1.eq), jarakZon=live<zlo?zlo-live:live>zhi?live-zhi:0;
   const conf=confirm15(c15,dir), kz=killzone(), st=newsStatus(news), spreadBad=spread!==null&&spread!==undefined&&spread>0.8;
-  // UPGRADE: RR lulus 1:2
-  const checks=[["Bias sehaluan",!lawanD&&!lawan&&a4.bias===aD.bias],["Killzone",kz.aktif],["Lokasi betul",!lokasiSalah],["Dekat zon",jarakZon<=a1.atr],["Confirmation 15m",conf.startsWith("✅")],["RR TP2 1:"+rr2.toFixed(1),rr2>=2],["Bebas news/spread",!st.unknown&&!st.block&&!spreadBad]];
+  const checks=[["Bias sehaluan",!lawanD&&!lawan&&a4.bias===aD.bias],["Killzone",kz.aktif],["Lokasi betul",!lokasiSalah],["Dekat zon",jarakZon<=a1.atr],["Confirmation 15m",conf.startsWith("✅")],["RR TP2 1:"+rr2.toFixed(2),rr2>=2],["Bebas news/spread",!st.unknown&&!st.block&&!spreadBad]];
   const skor=checks.filter(x=>x[1]).length;
+  const lepasTp1=long?live>tps[0].p:live<tps[0].p;
+  const expired=lepasTp1||jarakZon>a1.atr*2;
   let t=header(live,aD,a4,a1,spread,news)+`\n🏆 <b>Skor ${dir.toUpperCase()}: ${skor}/7</b>\n`;
   checks.forEach(x=>t+=`${x[1]?"✅":"❌"} ${x[0]}\n`);
-  t+=`<b>${(st.block||spreadBad)?"🚫 BLOCK":skor>=6?"🟢 SEDIA":skor===5?"🟡 HAMPIR":"🔴 TUNGGU"}</b>\n`+conf+"\n"+extrasText(dir,live,cD,c1,c15,a1);
+  t+=`<b>${expired?"⌛ PLAN EXPIRED, tunggu setup baru":(st.block||spreadBad)?"🚫 BLOCK":skor>=6?"🟢 SEDIA":skor===5?"🟡 HAMPIR":"🔴 TUNGGU"}</b>\n`;
+  if(expired) t+=`Harga dah ${lepasTp1?"lepas TP1":"lari $"+fmt(jarakZon)+" dari zon"}, entry tu jangan kejar.\n`;
+  t+=conf+"\n"+extrasText(dir,live,cD,c1,c15,a1);
   t+=`\n📝 <b>${long?"LONG 🟢":"SHORT 🔴"}</b> Entry (${zlabel}): $${fmt(zlo)} - $${fmt(zhi)}\n🛑 SL: $${fmt(sl)}\n`;
-  tps.forEach((x,i)=>t+=`🎯 TP${i+1}: $${fmt(x.p)} (${x.label} RR 1:${(Math.abs(x.p-ref)/risk).toFixed(1)})\n`);
+  tps.forEach((x,i)=>t+=`🎯 TP${i+1}: $${fmt(x.p)} (${x.label} RR 1:${(Math.abs(x.p-ref)/risk).toFixed(2)})\n`);
   const mid=(zlo+zhi)/2;
   t+=`🔫 Shotgun: $${fmt(long?zhi:zlo)} 40% • $${fmt(mid)} 30% • $${fmt(long?zlo:zhi)} 30%\n🛡️ BE 1:1 di $${fmt(ref+(long?risk:-risk))}\n⚠️ Bukan nasihat kewangan.`;
   return t;
